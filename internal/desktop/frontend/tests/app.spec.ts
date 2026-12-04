@@ -5,6 +5,7 @@ async function mockNative(page: Page) {
     const off = {
       phase: "disconnected",
       tunnel: "inactive",
+      routing: "inactive",
       endpoint: "",
       serverName: "",
       message: "",
@@ -21,6 +22,7 @@ async function mockNative(page: Page) {
       };
       loseConnection: () => void;
       loseTransport: () => void;
+      loseRouting: () => void;
     };
     app.loseConnection = () => {
       state = {
@@ -28,6 +30,9 @@ async function mockNative(page: Page) {
         phase: "error",
         message: "cannot reach the control server",
       };
+    };
+    app.loseRouting = () => {
+      state = { ...state, routing: "error", message: "Device routing stopped; reconnect after checking the uplink and helper" };
     };
     app.loseTransport = () => {
       state = {
@@ -45,7 +50,10 @@ async function mockNative(page: Page) {
             )
           )
             throw new Error("Wrong binding name");
-          if (name.endsWith(".Status")) return { ...state };
+          if (name.endsWith(".Status")) {
+            if (state.routing === "active") state = { ...state, traffic: { uploadedBytes: state.traffic.uploadedBytes + 1000000, downloadedBytes: state.traffic.downloadedBytes + 2000000 } };
+            return { ...state };
+          }
           if (name.endsWith(".Disconnect")) {
             generation++;
             state = { ...off };
@@ -76,6 +84,8 @@ async function mockNative(page: Page) {
                 tunnel: "ready",
                 message: "Raw transport ready · No device routing",
               };
+            if (args[0] === "morphnet://routed") state = { ...state, tunnel: "ready", routing: "active", message: "Device routing active · IPv6 blocked" };
+            if (args[0] === "morphnet://routing-failure") state = { ...state, tunnel: "ready", routing: "error", message: "Linux routing setup failed; check helper service" };
             return { ...state };
           }
           throw new Error("Unknown binding");
@@ -206,4 +216,34 @@ test("raw transport readiness and failure do not imply device routing", async ({
   await expect(
     page.getByText("No device routing · No traffic protection"),
   ).toBeVisible();
+});
+
+
+test("routing activation enables power indicator and real payload rates; helper loss clears it", async ({ page }) => {
+  await mockNative(page);
+  await page.goto("/");
+  await page.getByLabel("Connection string").fill("morphnet://routed");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+  await expect(page.getByText("Device routing active · IPv6 blocked")).toBeVisible();
+  await expect(page.getByText("Transport ready · IPv4 routed · IPv6 blocked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Disconnect from server" })).toHaveClass(/\bon\b/);
+  await expect(page.getByLabel("Download speed")).not.toHaveText("0.00Mbps");
+  await expect(page.getByLabel("Upload speed")).not.toHaveText("0.00Mbps");
+  await page.evaluate(() => (window as unknown as { loseRouting: () => void }).loseRouting());
+  await expect(page.getByText("No device routing · No traffic protection")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Disconnect from server" })).not.toHaveClass(/\bon\b/);
+  await expect(page.getByLabel("Download speed")).toHaveText("0.00Mbps");
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+});
+
+test("routing setup failure never displays VPN success", async ({ page }) => {
+  await mockNative(page);
+  await page.goto("/");
+  await page.getByLabel("Connection string").fill("morphnet://routing-failure");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByText("Linux routing setup failed; check helper service")).toBeVisible();
+  await expect(page.getByText("No device routing · No traffic protection")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Disconnect from server" })).not.toHaveClass(/\bon\b/);
+  await expect(page.getByLabel("Upload speed")).toHaveText("0.00Mbps");
 });

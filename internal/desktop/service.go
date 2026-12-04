@@ -4,16 +4,20 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/Kamyab7/MorphNet/internal/connection"
 	"github.com/Kamyab7/MorphNet/internal/control"
+	"github.com/Kamyab7/MorphNet/internal/netroute"
 	"github.com/Kamyab7/MorphNet/internal/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
 )
 
 type State struct {
 	Phase      string         `json:"phase"`
+	Routing    string         `json:"routing"`
 	Tunnel     string         `json:"tunnel"`
 	Endpoint   string         `json:"endpoint"`
 	ServerName string         `json:"serverName"`
@@ -23,7 +27,13 @@ type State struct {
 }
 
 func disconnectedState() State {
-	return State{Phase: "disconnected", Tunnel: "inactive", Protocols: []string{}}
+	return State{Phase: "disconnected", Tunnel: "inactive", Routing: "inactive", Protocols: []string{}}
+}
+
+type routingDevice interface {
+	Close() error
+	Done() <-chan struct{}
+	Err() error
 }
 
 type Service struct {
@@ -33,6 +43,8 @@ type Service struct {
 	cancel         context.CancelFunc
 	client         *control.Client
 	session        string
+	device         routingDevice
+	activate       func(context.Context, netroute.Request, morphweft.PacketSession) (routingDevice, error)
 	transport      protocol.Session
 	activeProtocol string
 	closed         bool
@@ -44,7 +56,9 @@ func NewService(registry *protocol.Registry) *Service {
 	if registry == nil {
 		registry = &protocol.Registry{}
 	}
-	return &Service{state: disconnectedState(), registry: registry, heartbeat: control.HeartbeatInterval}
+	return &Service{state: disconnectedState(), registry: registry, heartbeat: control.HeartbeatInterval, activate: func(ctx context.Context, r netroute.Request, p morphweft.PacketSession) (routingDevice, error) {
+		return netroute.Activate(ctx, r, p)
+	}}
 }
 func (s *Service) Status() State {
 	s.mu.Lock()
@@ -76,7 +90,7 @@ func (s *Service) Connect(value string) State {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return State{Phase: "error", Tunnel: "inactive", Message: "Application is shutting down", Protocols: []string{}}
+		return State{Phase: "error", Tunnel: "inactive", Routing: "inactive", Message: "Application is shutting down", Protocols: []string{}}
 	}
 	s.generation++
 	generation := s.generation
@@ -88,18 +102,30 @@ func (s *Service) Connect(value string) State {
 	s.session = ""
 	s.transport = nil
 	s.activeProtocol = ""
+	oldDevice := s.device
+	s.device = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.state = disconnectedState()
 	s.state.Phase = "connecting"
 	s.mu.Unlock()
+	if oldDevice != nil {
+		oldDevice.Close()
+	}
 	closeTransport(oldTransport)
 	cleanup(oldClient, oldSession)
 	profile, err := connection.Parse(value)
 	var client *control.Client
 	var session control.SessionInfo
+	var controlIP string
 	if err == nil {
-		client, err = control.NewClient(profile)
+		var pinned string
+		pinned, controlIP, err = netroute.ResolveEndpoint(ctx, profile.Endpoint)
+		if err == nil {
+			pinnedProfile := profile
+			pinnedProfile.Endpoint = pinned
+			client, err = control.NewClient(pinnedProfile)
+		}
 	}
 	if err == nil {
 		session, err = client.Connect(ctx)
@@ -129,7 +155,7 @@ func (s *Service) Connect(value string) State {
 	}
 	s.client = client
 	s.session = session.ID
-	s.state = State{Phase: "connected", Tunnel: "inactive", Endpoint: profile.Endpoint, ServerName: session.Server.Name, Message: "No VPN protocol configured", Protocols: available}
+	s.state = State{Phase: "connected", Tunnel: "inactive", Routing: "inactive", Endpoint: profile.Endpoint, ServerName: session.Server.Name, Message: "No VPN protocol configured", Protocols: available}
 	if len(available) > 0 {
 		s.state.Tunnel = "connecting"
 		s.state.Message = "Activating raw packet transport…"
@@ -141,18 +167,55 @@ func (s *Service) Connect(value string) State {
 		protocolID = available[0]
 		factory, _ := s.registry.Lookup(protocolID)
 		driver := factory.NewClient()
+		config, configErr := client.NewTunnelConfig(ctx, session.ID, protocolID)
+		var initial morphweft.Grant
+		var udpEndpoint, udpIP string
+		if configErr == nil && protocolID == morphweft.ID {
+			configErr = json.Unmarshal(config, &initial)
+			if configErr == nil {
+				udpEndpoint, udpIP, configErr = netroute.ResolveEndpoint(ctx, initial.Endpoint)
+			}
+			if configErr == nil {
+				config, configErr = pinGrantEndpoint(config, udpEndpoint)
+			}
+		}
 		if renewable, ok := driver.(protocol.ConfigRenewingClient); ok {
 			renewable.SetConfigRenewer(func(ctx context.Context) (json.RawMessage, error) {
-				return client.NewTunnelConfig(ctx, session.ID, protocolID)
+				b, e := client.NewTunnelConfig(ctx, session.ID, protocolID)
+				if e != nil || protocolID != morphweft.ID {
+					return b, e
+				}
+				var g morphweft.Grant
+				if json.Unmarshal(b, &g) != nil || g.Endpoint != initial.Endpoint || g.IPv4 != initial.IPv4 || g.IPv6 != initial.IPv6 {
+					return nil, errors.New("server changed tunnel lease; reconnect required")
+				}
+				return pinGrantEndpoint(b, udpEndpoint)
 			})
 		}
-		config, configErr := client.NewTunnelConfig(ctx, session.ID, protocolID)
 		if configErr == nil {
 			transport, configErr = driver.Connect(ctx, config)
+		}
+		var device routingDevice
+		var routingErr error
+		if configErr == nil && session.Server.VPNAvailable && protocolID == morphweft.ID {
+			s.mu.Lock()
+			if generation == s.generation {
+				s.state.Routing = "connecting"
+				s.state.Message = "Configuring device routing and DNS…"
+			}
+			s.mu.Unlock()
+			ips := []string{controlIP}
+			if udpIP != controlIP {
+				ips = append(ips, udpIP)
+			}
+			device, routingErr = s.activate(ctx, netroute.Request{IPv4: initial.IPv4, IPv6: initial.IPv6, Endpoints: ips}, transport.(morphweft.PacketSession))
 		}
 		s.mu.Lock()
 		if generation != s.generation || s.closed {
 			s.mu.Unlock()
+			if device != nil {
+				device.Close()
+			}
 			closeTransport(transport)
 			return s.Status()
 		}
@@ -164,6 +227,15 @@ func (s *Service) Connect(value string) State {
 			s.activeProtocol = protocolID
 			s.state.Tunnel = "ready"
 			s.state.Message = "Raw transport ready · No device routing"
+			if routingErr != nil {
+				s.state.Routing = "error"
+				s.state.Message = routingErr.Error()
+			} else if device != nil {
+				s.device = device
+				s.state.Routing = "active"
+				s.state.Message = "Device routing active · IPv6 blocked"
+				go s.monitorDevice(ctx, generation, device)
+			}
 		}
 		s.mu.Unlock()
 	}
@@ -183,6 +255,18 @@ func (s *Service) monitor(ctx context.Context, generation uint64, client *contro
 			return
 		case <-done:
 			done = nil
+			s.mu.Lock()
+			device := s.device
+			if generation != s.generation {
+				device = nil
+			} else {
+				s.device = nil
+				s.state.Routing = "inactive"
+			}
+			s.mu.Unlock()
+			if device != nil {
+				device.Close()
+			}
 			s.mu.Lock()
 			if generation == s.generation {
 				s.state.Tunnel = "error"
@@ -204,6 +288,11 @@ func (s *Service) monitor(ctx context.Context, generation uint64, client *contro
 					s.transport = nil
 					s.activeProtocol = ""
 					s.state.Phase = "error"
+					s.state.Routing = "inactive"
+					if s.device != nil {
+						s.device.Close()
+						s.device = nil
+					}
 					s.state.Tunnel = "inactive"
 					s.state.Message = err.Error()
 					s.state.Traffic = protocol.Stats{}
@@ -231,12 +320,17 @@ func (s *Service) Disconnect() State {
 	}
 	s.cancel = nil
 	client, id, transport := s.client, s.session, s.transport
+	device := s.device
+	s.device = nil
 	s.client = nil
 	s.session = ""
 	s.transport = nil
 	s.activeProtocol = ""
 	s.state = disconnectedState()
 	s.mu.Unlock()
+	if device != nil {
+		device.Close()
+	}
 	closeTransport(transport)
 	cleanup(client, id)
 	return s.Status()
@@ -247,4 +341,30 @@ func (s *Service) ServiceShutdown() error {
 	s.mu.Unlock()
 	s.Disconnect()
 	return nil
+}
+
+func (s *Service) monitorDevice(ctx context.Context, generation uint64, d routingDevice) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-d.Done():
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if generation == s.generation && s.device == d {
+		s.device = nil
+		s.state.Routing = "error"
+		s.state.Message = "Device routing stopped; reconnect after checking the uplink and helper"
+	}
+}
+
+// Preserve all received fields when pinning a dial target so MorphWeft's strict
+// decoder still rejects unknown or malformed protocol fields.
+func pinGrantEndpoint(config json.RawMessage, endpoint string) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(config, &fields) != nil || fields == nil {
+		return nil, control.ErrResponse
+	}
+	fields["endpoint"], _ = json.Marshal(endpoint)
+	return json.Marshal(fields)
 }
