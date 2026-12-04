@@ -279,3 +279,92 @@ firewalls and live DHCP/SLAAC renewal remain the VM checks above. Static unit
 verification identified the expected missing installed executable paths; the
 binaries were built in the repository and were not installed into the host.
 Go Task was unavailable; the underlying Go/npm/script commands were run directly.
+
+## One-command server installer
+
+For a fresh Ubuntu/Debian systemd server with a directly assigned public IPv4:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/install-server.sh | sudo bash
+```
+
+Review [the installer](../scripts/install-server.sh) before running it as root.
+It supports Linux amd64/arm64, installs ca-certificates/curl/iproute2/nftables/
+Python 3 without upgrading packages that are already installed, and uses a
+temporary Go 1.26.8 toolchain verified against the official SHA-256 checksum.
+It resolves the selected GitHub ref to an immutable commit before downloading
+source; build tools and temporary build files are removed afterward. No desktop,
+Node, GTK, or WebKit dependencies are installed on the server.
+
+The public IPv4, UDP bind IPv4, and egress interface are inferred from a local
+IPv4 route lookup. No third-party IP-lookup service is contacted. If the local
+uplink address is private, use `--advertise YOUR_PUBLIC_IP_OR_HOSTNAME`; for a
+multihomed server also set `--bind` and `--egress` explicitly. A custom port must
+be between 1024 and 65535 because the unit does not grant low-port binding
+capabilities. Use `--help` to see all options.
+
+The installer owns `/usr/local/bin/morphnet-server`,
+`/etc/systemd/system/morphnet-server.service` and
+`/etc/sysctl.d/90-morphnet-forwarding.conf`. It enables forwarding, installs and
+enables the service, and verifies that the loopback HTTPS certificate matches
+the printed connection string and that the server reports OS routing available.
+Credentials are never sent before the certificate pin is checked. The private
+connection string is printed only after readiness; it also remains in
+`/var/lib/morphnet/connection.txt`. Startup and dependency messages go to stderr.
+
+Rerunning upgrades an installer-managed service while preserving
+`/var/lib/morphnet/identity.json`. Downloads/builds complete before the running
+service is stopped. If deployment/startup fails, the installer restores previous
+binary, unit and sysctl files, the live forwarding value, and prior service
+activation/enablement. Dependencies and identity files are retained. If rollback itself fails, remaining
+restoration steps are still attempted and backups are kept in the reported
+private temporary directory for administrator recovery. Abrupt
+machine failure or SIGKILL during the installer itself is outside its rollback
+guarantee; the installed service's network cleanup still uses the existing
+MorphNet journals and `ExecStopPost` recovery. An installer lock prevents
+concurrent installer runs.
+
+Existing unmanaged installation files, symlinks at managed file paths, and
+active UFW/firewalld are refused. Their policies are left unchanged. Custom
+nftables policies also remain in place and may require administrator forwarding
+rules; see the manual setup section. The installer never flushes the firewall
+or enables inbound rules in a cloud-provider account. On DigitalOcean, permit
+TCP/UDP 8443 (or the chosen port) in the Cloud Firewall and allow outbound
+internet traffic before connecting your desktop.
+
+To inspect and preview without executing a streamed installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/install-server.sh -o install-server.sh
+less install-server.sh
+bash install-server.sh --dry-run --advertise vpn.example.com
+sudo bash install-server.sh --advertise vpn.example.com
+```
+
+The default source ref is `master`. For a reproducible installation, substitute
+an actual reviewed commit SHA in **both** places below:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/COMMIT_SHA/scripts/install-server.sh | sudo bash -s -- --ref COMMIT_SHA
+```
+
+Check status or retrieve the connection string again:
+
+```bash
+sudo systemctl status morphnet-server
+sudo journalctl -u morphnet-server -n 50
+sudo cat /var/lib/morphnet/connection.txt
+```
+
+Run the installer regression suite without root or changes to host networking
+(requires Bash, Python 3 and the OpenSSL command-line tool):
+
+```bash
+scripts/test-install-server.sh
+```
+
+It checks argument and endpoint rejection, preservation of unmanaged services,
+fresh/repeated installation, failed-install/upgrade rollback, corrupt downloads,
+and the actual TLS readiness probe (certificate pin, endpoint, routing flag and
+credential redaction). Package/service/sysctl operations use temporary fixtures;
+a real fresh-Droplet installation still requires an administrator-run server test.

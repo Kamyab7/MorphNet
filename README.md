@@ -4,6 +4,44 @@ A small desktop control client and headless server with a shared internal Go int
 
 **MorphWeft v1 provides an experimental encrypted UDP packet transport. Linux device routing now supports IPv4 internet traffic through TUN, scoped server NAT, and an authenticated privileged helper; IPv6 internet traffic is explicitly blocked while connected. Independent security review is still required. See the [Linux routing setup and isolated tests](docs/linux-routing.md).**
 
+## Install a VPN server with one command
+
+On a fresh **Ubuntu/Debian server with systemd** (including a DigitalOcean Ubuntu
+Droplet), allow inbound **TCP and UDP 8443** in the provider's cloud firewall,
+then copy and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/install-server.sh | sudo bash
+```
+
+The installer detects the server's public IPv4 and internet interface, installs
+dependencies, downloads a checksum-verified Go toolchain, builds MorphNet,
+installs/enables its systemd service, and enables persistent IPv4 forwarding.
+It prints the private `morphnet://…` connection string when the routing server
+passes a pinned HTTPS readiness check. Paste it into your Linux desktop app;
+the desktop also needs its [privileged helper](docs/linux-routing.md#build-and-install-the-client-helper).
+
+The command supports amd64/arm64 and needs `curl` plus root/sudo access. It does
+not require Go or Node to be installed beforehand. Keep outbound internet
+access enabled. A provider/cloud firewall cannot be configured from this
+installer. Existing credentials are retained on reruns; service deployment and
+forwarding changes are rolled back if startup fails. Installed dependency
+packages are retained. The installer refuses unmanaged MorphNet installation
+files and active UFW/firewalld; use the [manual server setup](docs/linux-routing.md#vm-or-vps-server)
+for those environments.
+
+For a server behind NAT or a custom hostname, supply the public endpoint:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/install-server.sh | sudo bash -s -- --advertise vpn.example.com
+```
+
+Use `--bind LOCAL_IPV4`, `--egress INTERFACE`, or `--port 8443` to override network
+detection. `--dry-run` previews the configuration without installing or changing
+anything (requires existing `iproute2` and Python 3). The full installer is
+[available for inspection](scripts/install-server.sh). See the [installer details](docs/linux-routing.md#one-command-server-installer)
+for updates, source pinning, and checks.
+
 ## Project structure
 
 ```text
@@ -34,6 +72,7 @@ With [Go Task](https://taskfile.dev/) installed, `task run` starts the server, `
 | -------------------- | ---------------------------------------------------------------------------- |
 | `task test:server`   | Test the server and shared logic without frontend or GTK/WebKit dependencies |
 | `task test:race`     | Run all Go tests with race detection                                         |
+| `task test:installer` | Check server installer, readiness and failed-install rollback using fixtures |
 | `task test:frontend` | Run the Playwright browser suite                                             |
 | `task check`         | Run vet, race tests, and browser tests                                       |
 | `task frontend:dev`  | Start the browser UI preview                                                 |

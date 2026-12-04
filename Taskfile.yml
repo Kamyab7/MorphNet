@@ -19,6 +19,11 @@ tasks:
     cmds:
       - go build -o bin/morphnet-helper ./cmd/helper
 
+  test:installer:
+    desc: Check server installer and rollback with isolated fixtures
+    cmds:
+      - scripts/test-install-server.sh
+
   test:routing:
     desc: Test Linux routing in isolated user/mount/network namespaces
     cmds:
