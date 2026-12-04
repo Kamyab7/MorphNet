@@ -1,0 +1,83 @@
+// Package protocol defines the extension boundary for custom VPN implementations.
+// No transport, routing policy, or operating-system networking is provided here.
+package protocol
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"sort"
+	"sync"
+)
+
+// Stats counts tunnel payload bytes, not control-plane traffic.
+type Stats struct {
+	UploadedBytes   uint64 `json:"uploadedBytes"`
+	DownloadedBytes uint64 `json:"downloadedBytes"`
+}
+
+// Session must support concurrent Stats and idempotent Close calls. Implementations
+// must release their networking resources when the startup context is cancelled.
+type Session interface {
+	Close() error
+	Stats() Stats
+}
+
+// Client and Server own validation of their opaque configuration and all tunnel,
+// routing, encryption, and privilege handling. The context owns the session lifetime.
+type Client interface {
+	Connect(context.Context, json.RawMessage) (Session, error)
+}
+type Server interface {
+	Start(context.Context, json.RawMessage) (Session, error)
+}
+
+// Factory creates independent implementations for each side of a protocol.
+// An ID identifies a compatible wire version, for example "my-protocol-v1".
+type Factory interface {
+	ID() string
+	NewClient() Client
+	NewServer() Server
+}
+
+// Registry is safe for concurrent use. Its zero value is usable.
+type Registry struct {
+	mu        sync.RWMutex
+	factories map[string]Factory
+}
+
+var validID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+func (r *Registry) Register(factory Factory) error {
+	if factory == nil || !validID.MatchString(factory.ID()) {
+		return errors.New("invalid protocol factory or ID")
+	}
+	id := factory.ID()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.factories[id]; exists {
+		return errors.New("protocol ID already registered")
+	}
+	if r.factories == nil {
+		r.factories = make(map[string]Factory)
+	}
+	r.factories[id] = factory
+	return nil
+}
+func (r *Registry) Lookup(id string) (Factory, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	factory, ok := r.factories[id]
+	return factory, ok
+}
+func (r *Registry) IDs() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ids := make([]string, 0, len(r.factories))
+	for id := range r.factories {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
