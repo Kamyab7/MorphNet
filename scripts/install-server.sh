@@ -169,7 +169,8 @@ build_server() {
       GOCACHE="$WORK_DIR/cache" GOPATH="$WORK_DIR/gopath" \
       "$WORK_DIR/go/bin/go" build -trimpath -o "$WORK_DIR/morphnet-server" ./cmd/server
   )
-  "$WORK_DIR/morphnet-server" --help >/dev/null 2>&1
+  "$WORK_DIR/morphnet-server" --help > "$WORK_DIR/server-help" 2>&1
+  grep -Fq -- 'write-connection-file' "$WORK_DIR/server-help" || { die 'source ref lacks private connection-file output support'; return 1; }
   printf '%s\n' "$commit" > "$WORK_DIR/commit"
 }
 render_unit() {
@@ -181,7 +182,7 @@ expected='ExecStart=/usr/local/bin/morphnet-server '
 lines=text.splitlines()
 if sum(line.startswith(expected) for line in lines)!=1:
     sys.exit('MorphNet installer: unexpected server service template')
-args=f'--listen :{port} --advertise {advertise}:{port} --udp-listen {bind}:{port} --routing --egress {egress} --state-dir /var/lib/morphnet'
+args=f'--listen :{port} --advertise {advertise}:{port} --udp-listen {bind}:{port} --routing --egress {egress} --state-dir /var/lib/morphnet --write-connection-file'
 lines=[expected+args if line.startswith(expected) else line for line in lines]
 pathlib.Path(dst).write_text(marker+'\n'+'\n'.join(lines)+'\n')
 PY
@@ -217,6 +218,14 @@ except Exception:
     sys.exit(1)
 PY
 }
+prepare_state_directory() {
+  # Ubuntu systemd 255 opens StandardOutput files before creating StateDirectory.
+  # Also keep this explicit for upgrades from the previous stdout-file unit.
+  [[ ! -L "$STATE_DIR" && ( ! -e "$STATE_DIR" || -d "$STATE_DIR" ) ]] || { die 'unexpected server state directory type'; return 1; }
+  if [[ ! -d "$STATE_DIR" ]]; then mkdir -m 0700 -- "$STATE_DIR"; fi
+  # Secure the directory without replacing or deleting any existing identity.
+  chmod 0700 -- "$STATE_DIR"
+}
 backup_file() { if [[ -e "$2" ]]; then cp -p -- "$2" "$WORK_DIR/$1.backup"; fi; }
 restore_file() {
   if [[ -e "$WORK_DIR/$1.backup" ]]; then cp -p -- "$WORK_DIR/$1.backup" "$2"; else rm -f -- "$2"; fi
@@ -247,7 +256,10 @@ rollback() {
 finish() {
   local status=$?
   trap - EXIT INT TERM
-  if ((APPLY_STARTED && !INSTALL_SUCCEEDED)); then rollback || true; fi
+  if ((APPLY_STARTED && !INSTALL_SUCCEEDED)); then
+    journalctl -u morphnet-server.service -n 30 --no-pager -o cat >&2 || true
+    rollback || true
+  fi
   if [[ -n "$WORK_DIR" ]] && ((!ROLLBACK_FAILED)); then rm -rf -- "$WORK_DIR"; fi
   exit "$status"
 }
@@ -257,6 +269,7 @@ apply_installation() {
   if systemctl is-enabled --quiet morphnet-server.service; then WAS_ENABLED=1; fi
   FORWARD_BEFORE=$(sysctl -n net.ipv4.ip_forward)
   [[ "$FORWARD_BEFORE" == 0 || "$FORWARD_BEFORE" == 1 ]] || { die 'unexpected forwarding state'; return 1; }
+  prepare_state_directory
   APPLY_STARTED=1
   if [[ -e "$UNIT" ]]; then systemctl stop morphnet-server.service; fi
   # Install atomically; systemd never sees a partial binary or unit.
@@ -270,7 +283,8 @@ apply_installation() {
   systemctl daemon-reload
   systemctl enable morphnet-server.service
   systemctl start morphnet-server.service
-  # The template truncates this on each start; wait for fresh successful startup.
+  # The server atomically publishes this after setup; verify the live pinned
+  # server before accepting an existing file left by a previous run.
   local attempt invitation
   for attempt in {1..100}; do
     if systemctl is-active --quiet morphnet-server.service && [[ -s "$STATE_DIR/connection.txt" ]]; then

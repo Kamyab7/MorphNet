@@ -19,11 +19,10 @@ BINARY="$TEST_ROOT/bin/morphnet-server"
 UNIT="$TEST_ROOT/systemd/morphnet-server.service"
 SYSCTL_FILE="$TEST_ROOT/sysctl/90-morphnet-forwarding.conf"
 STATE_DIR="$TEST_ROOT/state"
-mkdir -p "$WORK_DIR" "$(dirname "$BINARY")" "$(dirname "$UNIT")" "$(dirname "$SYSCTL_FILE")" "$STATE_DIR"
+mkdir -p "$WORK_DIR" "$(dirname "$BINARY")" "$(dirname "$UNIT")" "$(dirname "$SYSCTL_FILE")"
 printf 0 > "$TEST_ROOT/active"
 printf 0 > "$TEST_ROOT/enabled"
 printf 0 > "$TEST_ROOT/forward"
-printf 'identity preserved\n' > "$STATE_DIR/identity.json"
 ADVERTISE=vpn.example.com
 BIND_IP=8.8.8.8
 EGRESS=eth0
@@ -41,7 +40,11 @@ systemctl() {
     cat) [[ -f "$UNIT" ]];;
     stop) [[ -f "$UNIT" ]] || return 5; printf 0 > "$TEST_ROOT/active";;
     start)
+      # Reproduce 209/STDOUT when the parent directory is absent; the installer
+      # must create it before invoking systemctl, not rely on this mock to do so.
+      [[ -d "$STATE_DIR" && $(stat -c %a "$STATE_DIR") == 700 ]] || return 209
       if [[ -f "$TEST_ROOT/fail-start" ]]; then rm "$TEST_ROOT/fail-start"; return 1; fi
+      if [[ ! -e "$STATE_DIR/identity.json" ]]; then printf 'identity preserved\n' > "$STATE_DIR/identity.json"; fi
       printf 1 > "$TEST_ROOT/active"
       printf 'morphnet://v1/test-only\n' > "$STATE_DIR/connection.txt";;
     enable) printf 1 > "$TEST_ROOT/enabled";;
@@ -50,6 +53,7 @@ systemctl() {
     *) printf 'unexpected systemctl command\n' >&2; return 1;;
   esac
 }
+journalctl() { :; }  # Never read the host journal from a fixture test.
 sysctl() {
   case "$1" in
     -n) cat "$TEST_ROOT/forward";;
@@ -69,6 +73,8 @@ ip() {
   esac
 }
 old_install() {
+  mkdir -m 0700 -p "$STATE_DIR"
+  printf 'identity preserved\n' > "$STATE_DIR/identity.json"
   printf 'old executable\n' > "$BINARY"
   printf '%s\nold service\n' "$MARKER" > "$UNIT"
   printf '%s\nnet.ipv4.ip_forward=1\n' "$MARKER" > "$SYSCTL_FILE"
@@ -112,8 +118,12 @@ case "$2" in
   install|rerun)
     [[ "$2" != rerun ]] || old_install
     check_existing_installation
+    if [[ "$2" == install ]]; then [[ ! -e "$STATE_DIR" ]]; fi
     apply_installation > "$TEST_ROOT/output"
     [[ "$INSTALL_SUCCEEDED" == 1 && $(cat "$TEST_ROOT/active") == 1 && $(cat "$TEST_ROOT/enabled") == 1 && $(cat "$TEST_ROOT/forward") == 1 ]]
+    [[ $(stat -c %a "$STATE_DIR") == 700 ]]
+    grep -Fxq 'StandardOutput=null' "$UNIT"
+    grep -Fq -- '--write-connection-file' "$UNIT"
     cmp "$WORK_DIR/morphnet-server" "$BINARY"
     grep -Fq -- '--advertise vpn.example.com:8443 --udp-listen 8.8.8.8:8443 --routing --egress eth0' "$UNIT"
     grep -Fxq "$MARKER" "$SYSCTL_FILE"
@@ -141,7 +151,11 @@ case "$2" in
       [[ ! -e "$BINARY" && ! -e "$UNIT" && ! -e "$SYSCTL_FILE" ]]
       [[ $(cat "$TEST_ROOT/active") == 0 && $(cat "$TEST_ROOT/enabled") == 0 && $(cat "$TEST_ROOT/forward") == 0 ]]
     fi
-    grep -Fxq 'identity preserved' "$STATE_DIR/identity.json";;
+    if [[ "$2" == rollback-update ]]; then
+      grep -Fxq 'identity preserved' "$STATE_DIR/identity.json"
+    else
+      [[ -d "$STATE_DIR" && ! -e "$STATE_DIR/identity.json" ]]
+    fi;;
   rollback-incomplete)
     old_install
     backup_file binary "$BINARY"; backup_file unit "$UNIT"; backup_file sysctl "$SYSCTL_FILE"

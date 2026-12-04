@@ -109,6 +109,11 @@ On first startup, MorphNet generates an ECDSA self-signed TLS certificate, a ran
 
 The connection string includes the endpoint, certificate SHA-256 pin, and bearer token. Treat it as a password: anyone holding it can create control sessions. Share it through a trusted channel. It is encoded, **not encrypted**. Certificate pinning verifies the exact server certificate and its validity dates without trusting a public CA. TLS 1.3 is required; the client follows neither redirects nor environment-configured proxies.
 
+For supervised runs, `--write-connection-file` writes the connection string to
+`connection.txt` inside the private state directory instead of stdout. The
+provided service uses this mode so startup and cleanup never log or truncate
+the connection credential through systemd output redirection.
+
 Credentials survive restarts. To revoke all existing strings, stop the server, remove its private `identity.json`, and restart; distribute the newly printed string. This changes both the certificate and token. All clients currently share one server credential; there is no per-user provisioning in this version. Back up the private identity if the same strings must survive a move.
 
 ## Connect the desktop app

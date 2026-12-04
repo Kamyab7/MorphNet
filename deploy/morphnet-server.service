@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 # Replace addresses and eth0 with this server's actual endpoints and egress.
 # Bind UDP to a concrete local address on a server with multiple uplinks.
-ExecStart=/usr/local/bin/morphnet-server --listen :8443 --advertise vpn.example.com:8443 --udp-listen 203.0.113.10:8443 --routing --egress eth0 --state-dir /var/lib/morphnet
+ExecStart=/usr/local/bin/morphnet-server --listen :8443 --advertise vpn.example.com:8443 --udp-listen 203.0.113.10:8443 --routing --egress eth0 --state-dir /var/lib/morphnet --write-connection-file
 ExecStopPost=/usr/local/bin/morphnet-server --cleanup-routing
 Restart=on-failure
 RestartSec=2
@@ -17,7 +17,9 @@ RuntimeDirectory=morphnet-server
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 UMask=0077
-StandardOutput=truncate:/var/lib/morphnet/connection.txt
+# The server writes its credential file itself, after StateDirectory is ready.
+# Cleanup commands must never reopen/truncate that file or log credentials.
+StandardOutput=null
 StandardError=journal
 NoNewPrivileges=yes
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
