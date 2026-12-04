@@ -19,6 +19,12 @@ tasks:
     cmds:
       - go build -o bin/morphnet-helper ./cmd/helper
 
+  test:helper:
+    platforms: [linux]
+    desc: Check real helper startup under restricted capabilities in isolated namespaces
+    cmds:
+      - scripts/test-helper-capabilities.sh
+
   test:installer:
     desc: Check server installer and rollback with isolated fixtures
     cmds:

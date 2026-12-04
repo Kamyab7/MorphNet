@@ -394,3 +394,26 @@ curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/ins
 This also works around the missing directory with the older unit. Rerunning the
 installer is necessary after rollback because it restores/removes the deployed
 unit and binary. Do not remove `identity.json`; existing credentials are retained.
+
+### Helper startup with restricted capabilities
+
+The helper service grants `CAP_NET_ADMIN`, `CAP_CHOWN` and `CAP_DAC_OVERRIDE`.
+It sets socket mode 0600 while the socket is still root-owned, then transfers
+ownership to the configured desktop UID. It does not need `CAP_FOWNER`.
+An older helper performed chown first, then chmod; under the provided service
+sandbox this caused EPERM and a restart loop before the socket was available.
+Rebuild/reinstall the helper executable and restart its service to upgrade;
+the service capability bounding set does not need to be broadened.
+
+The actual helper startup is covered by this isolated regression test:
+
+```bash
+scripts/test-helper-capabilities.sh
+# Or: task test:helper
+```
+
+It requires subordinate UID/GID mappings, `newuidmap`, `newgidmap`, `unshare`,
+`setpriv`, and the supported resolved stub symlink. It launches the helper with
+exactly the service's capability set in private user, mount and network
+namespaces, verifies the socket owner and mode, then checks graceful cleanup.
+It never sends a routing request or modifies host routing, DNS or firewall.
