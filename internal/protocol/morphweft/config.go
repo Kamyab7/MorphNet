@@ -172,7 +172,7 @@ func (f Factory) NewServer() protocol.Server {
 	return &serverDriver{times: t}
 }
 
-// PacketSession is the adapter boundary for a future TUN implementation.
+// PacketSession is the adapter boundary used by the Linux TUN implementation.
 // WritePacket copies its argument and never blocks on a full transmit queue.
 type PacketSession interface {
 	protocol.MonitoredSession
