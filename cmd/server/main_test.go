@@ -63,7 +63,7 @@ func TestServerCommandStartupAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.Server.VPNAvailable || len(session.Server.Protocols) != 0 {
+	if session.Server.VPNAvailable || len(session.Server.Protocols) != 1 || session.Server.Protocols[0] != "morphweft-v1" {
 		t.Fatal("unexpected protocol")
 	}
 	client.Close()

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -62,11 +63,17 @@ func NewClient(profile connection.Profile) (*Client, error) {
 }
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 func (c *Client) request(ctx context.Context, method, path string, output any) error {
-	request, err := http.NewRequestWithContext(ctx, method, "https://"+c.profile.Endpoint+path, nil)
+	return c.requestBody(ctx, method, path, nil, output)
+}
+func (c *Client) requestBody(ctx context.Context, method, path string, body []byte, output any) error {
+	request, err := http.NewRequestWithContext(ctx, method, "https://"+c.profile.Endpoint+path, bytes.NewReader(body))
 	if err != nil {
 		return ErrResponse
 	}
 	request.Header.Set("Authorization", "Bearer "+c.profile.Token)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -148,4 +155,17 @@ func (c *Client) Disconnect(ctx context.Context, id string) error {
 		return nil
 	}
 	return err
+}
+
+// NewTunnelConfig returns an in-memory credential. Do not log or persist it.
+func (c *Client) NewTunnelConfig(ctx context.Context, id, protocolID string) (json.RawMessage, error) {
+	if !validSessionID(id) || len(protocolID) == 0 || len(protocolID) > 63 {
+		return nil, ErrResponse
+	}
+	body, _ := json.Marshal(struct {
+		Protocol string `json:"protocol"`
+	}{protocolID})
+	var config json.RawMessage
+	err := c.requestBody(ctx, http.MethodPost, "/v1/sessions/"+id+"/tunnels", body, &config)
+	return config, err
 }

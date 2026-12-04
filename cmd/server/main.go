@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/Kamyab7/MorphNet/internal/connection"
 	"github.com/Kamyab7/MorphNet/internal/control"
 	"github.com/Kamyab7/MorphNet/internal/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
 )
 
 func main() {
@@ -28,6 +30,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("morphnet-server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	listen := flags.String("listen", "127.0.0.1:8443", "HTTPS listen address")
+	udpListen := flags.String("udp-listen", "", "MorphWeft UDP listen address (defaults to HTTPS listen address)")
+	udpAdvertise := flags.String("udp-advertise", "", "client-reachable UDP host:port (defaults to HTTPS advertised address)")
 	advertise := flags.String("advertise", "", "client-reachable host:port (defaults to listen address)")
 	stateDir := flags.String("state-dir", "", "private server state directory (default: user config directory/MorphNet/server)")
 	if err := flags.Parse(args); err != nil {
@@ -80,9 +84,30 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	registry := &protocol.Registry{}
-	// Register your own protocol factories here and in the desktop application registry.
+	// Register additional protocol factories here and in the desktop application registry.
+	factory := morphweft.Factory{}
+	if err := registry.Register(factory); err != nil {
+		return err
+	}
+	if *udpListen == "" {
+		*udpListen = listener.Addr().String()
+	}
+	if *udpAdvertise == "" {
+		*udpAdvertise = endpoint
+	}
+	config, _ := json.Marshal(morphweft.ServerConfig{Listen: *udpListen, Advertise: *udpAdvertise})
+	transport, err := factory.NewServer().Start(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer transport.Close()
+	server := control.NewServer(identity, registry)
+	if err := server.AttachProtocol(factory.ID(), transport); err != nil {
+		return err
+	}
+	fmt.Fprintln(stderr, "MorphWeft raw UDP transport listening on", *udpListen)
 	fmt.Fprintln(stderr, "MorphNet control server listening on", listener.Addr())
-	fmt.Fprintln(stderr, "Copy the connection string into the desktop app. No VPN protocol is configured.")
+	fmt.Fprintln(stderr, "Copy the connection string into the desktop app. MorphWeft is enabled; device routing is not configured.")
 	fmt.Fprintln(stdout, invitation)
-	return control.NewServer(identity, registry).Serve(ctx, listener)
+	return server.Serve(ctx, listener)
 }

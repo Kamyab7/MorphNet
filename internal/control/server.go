@@ -28,27 +28,29 @@ type ServerInfo struct {
 	VPNAvailable bool     `json:"vpnAvailable"`
 }
 type SessionInfo struct {
-	ID        string         `json:"id"`
-	Server    ServerInfo     `json:"server"`
-	ExpiresAt time.Time      `json:"expiresAt"`
-	Traffic   protocol.Stats `json:"traffic"`
+	ID             string         `json:"id"`
+	Server         ServerInfo     `json:"server"`
+	ExpiresAt      time.Time      `json:"expiresAt"`
+	Traffic        protocol.Stats `json:"traffic"`
+	RenewProtocols []string       `json:"renewProtocols,omitempty"`
 }
 
 // Server tracks expiring control sessions. Registered protocol IDs describe
 // available code; registration alone never starts a VPN or reports protection.
 type Server struct {
-	identity *Identity
-	registry *protocol.Registry
-	mu       sync.Mutex
-	sessions map[string]time.Time
-	now      func() time.Time
+	identity  *Identity
+	registry  *protocol.Registry
+	mu        sync.Mutex
+	sessions  map[string]time.Time
+	providers map[string]protocol.Session
+	now       func() time.Time
 }
 
 func NewServer(identity *Identity, registry *protocol.Registry) *Server {
 	if registry == nil {
 		registry = &protocol.Registry{}
 	}
-	return &Server{identity: identity, registry: registry, sessions: make(map[string]time.Time), now: time.Now}
+	return &Server{identity: identity, registry: registry, sessions: make(map[string]time.Time), providers: make(map[string]protocol.Session), now: time.Now}
 }
 func (s *Server) info() ServerInfo {
 	return ServerInfo{ID: s.identity.ID, Name: s.identity.Name, Protocols: s.registry.IDs(), VPNAvailable: false}
@@ -70,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions", s.create)
 	mux.HandleFunc("GET /v1/sessions/{id}", s.refresh)
 	mux.HandleFunc("DELETE /v1/sessions/{id}", s.remove)
+	mux.HandleFunc("POST /v1/sessions/{id}/tunnels", s.newTunnel)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expected := sha256.Sum256([]byte("Bearer " + s.identity.Token))
 		supplied := sha256.Sum256([]byte(r.Header.Get("Authorization")))
@@ -84,6 +87,7 @@ func (s *Server) pruneLocked(now time.Time) {
 	for id, expiry := range s.sessions {
 		if !now.Before(expiry) {
 			delete(s.sessions, id)
+			s.revokeLocked(id)
 		}
 	}
 }
@@ -123,8 +127,14 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	}
 	expires := now.Add(SessionTTL)
 	s.sessions[id] = expires
+	renew := []string{}
+	for name, provider := range s.providers {
+		if p, ok := provider.(protocol.RenewalProvider); ok && p.NeedsRenewal(id) {
+			renew = append(renew, name)
+		}
+	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, SessionInfo{ID: id, Server: s.info(), ExpiresAt: expires})
+	writeJSON(w, http.StatusOK, SessionInfo{ID: id, Server: s.info(), ExpiresAt: expires, RenewProtocols: renew})
 }
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
@@ -132,6 +142,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	_, ok := s.sessions[id]
 	delete(s.sessions, id)
+	s.revokeLocked(id)
 	s.mu.Unlock()
 	if !ok {
 		failure(w, http.StatusNotFound, "session not found")
@@ -177,10 +188,90 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	close(done)
 	<-shutdownDone
 	s.mu.Lock()
+	for id := range s.sessions {
+		s.revokeLocked(id)
+	}
 	clear(s.sessions)
+	providers := make([]protocol.Session, 0, len(s.providers))
+	for _, provider := range s.providers {
+		providers = append(providers, provider)
+	}
 	s.mu.Unlock()
+	for _, provider := range providers {
+		_ = provider.Close()
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// AttachProtocol installs a running provisioner. The control server owns its
+// lifecycle after attachment and closes it when Serve terminates.
+func (s *Server) AttachProtocol(id string, session protocol.Session) error {
+	if _, ok := s.registry.Lookup(id); !ok {
+		return errors.New("protocol is not registered")
+	}
+	if _, ok := session.(protocol.Provisioner); !ok {
+		return errors.New("protocol does not support provisioning")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.providers[id]; exists {
+		return errors.New("protocol already attached")
+	}
+	s.providers[id] = session
+	return nil
+}
+func (s *Server) revokeLocked(id string) {
+	for _, session := range s.providers {
+		_ = session.(protocol.Provisioner).RevokeClient(id)
+	}
+}
+func (s *Server) newTunnel(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Protocol string `json:"protocol"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil {
+		failure(w, http.StatusBadRequest, "invalid tunnel request")
+		return
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF || request.Protocol == "" {
+		failure(w, http.StatusBadRequest, "invalid tunnel request")
+		return
+	}
+	id := r.PathValue("id")
+	s.mu.Lock()
+	s.pruneLocked(s.now())
+	_, exists := s.sessions[id]
+	provider := s.providers[request.Protocol]
+	s.mu.Unlock()
+	if !exists {
+		failure(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if provider == nil {
+		failure(w, http.StatusServiceUnavailable, "tunnel protocol unavailable")
+		return
+	}
+	config, err := provider.(protocol.Provisioner).NewClientConfig(r.Context(), id)
+	if err != nil || len(config) > 16384 || !json.Valid(config) {
+		failure(w, http.StatusServiceUnavailable, "cannot provision tunnel")
+		return
+	}
+	s.mu.Lock()
+	s.pruneLocked(s.now())
+	_, exists = s.sessions[id]
+	if !exists {
+		_ = provider.(protocol.Provisioner).RevokeClient(id)
+	}
+	s.mu.Unlock()
+	if !exists {
+		failure(w, http.StatusNotFound, "session not found")
+		return
+	}
+	writeJSON(w, http.StatusCreated, config)
 }
