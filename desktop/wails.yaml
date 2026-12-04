@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://v3.wails.io/schemas/wails.v3.json
+version: 3
+project:
+  name: morphnet
+  product_name: MorphNet
+  identifier: com.morphnet.desktop
+  version: 0.1.0
