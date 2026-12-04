@@ -1,16 +1,59 @@
 {
-  "name": "FeatureFlag Go",
-  "image": "mcr.microsoft.com/devcontainers/go:1.26-bookworm",
+  "name": "MorphNet",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/go:1": {
+      "version": "1.26.8",
+      "installGoTools": false
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22",
+      "pnpmVersion": "none"
+    },
+    "ghcr.io/devcontainers/features/desktop-lite:1": {
+      "password": "vscode",
+      "webPort": "6080",
+      "vncPort": "5901"
+    }
+  },
+  "remoteUser": "vscode",
+  "runArgs": ["--shm-size=1g"],
+  "containerEnv": {
+    "GDK_BACKEND": "x11",
+    "LIBGL_ALWAYS_SOFTWARE": "1"
+  },
+  "forwardPorts": [5173, 6080, 8443],
+  "portsAttributes": {
+    "5173": {
+      "label": "MorphNet UI preview",
+      "onAutoForward": "notify"
+    },
+    "6080": {
+      "label": "MorphNet desktop (noVNC)",
+      "onAutoForward": "notify"
+    },
+    "8443": {
+      "label": "MorphNet control server",
+      "onAutoForward": "silent",
+      "protocol": "https"
+    }
+  },
   "customizations": {
     "vscode": {
       "extensions": [
         "golang.go",
-        "redhat.vscode-yaml"
+        "redhat.vscode-yaml",
+        "ms-playwright.playwright",
+        "esbenp.prettier-vscode"
       ],
       "settings": {
-        "editor.formatOnSave": true
+        "editor.formatOnSave": true,
+        "go.toolsManagement.autoUpdate": false
       }
     }
   },
-  "postCreateCommand": "go install github.com/go-task/task/v3/cmd/task@v3.42.1 && go mod download"
+  "postCreateCommand": "bash .devcontainer/post-create.sh"
 }

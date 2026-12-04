@@ -6,6 +6,8 @@ The compact window is 360 × 500, with a 320 × 480 minimum. Shared protocol int
 
 ## Run
 
+The [development container](../../.devcontainer/README.md) installs these dependencies and provides a native desktop on forwarded port 6080. Inside it, use `task run:client` and open that port to see the window.
+
 Requires Go 1.26.8+, Node.js 22.12+, npm, and native platform dependencies. Linux is the supported/tested platform.
 
 On Ubuntu 24.04+ / Debian 13+, install these once:

@@ -38,6 +38,10 @@ With [Go Task](https://taskfile.dev/) installed, `task run` starts the server, `
 
 Before the first browser test, run `npx playwright install chromium` inside `internal/desktop/frontend` after installing frontend dependencies. Pass test flags after `--`, for example `task test:server -- -race` or `task test:frontend -- --headed`.
 
+## Development container
+
+For a ready-to-use Go, Node, GTK/WebKit, and browser-test environment, reopen the project in its [development container](.devcontainer/README.md). It includes a browser-accessible desktop on forwarded port 6080 for running the native Wails app.
+
 ## Start a server
 
 Requires Go 1.26.8+. From the repository root:
