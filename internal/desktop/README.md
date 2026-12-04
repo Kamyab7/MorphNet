@@ -54,6 +54,8 @@ Build the frontend before testing or building Go packages that import `internal/
 
 ## Checks
 
+From the repository root, `task test:server` tests the server without desktop dependencies, `task test:race` checks all Go packages, and `task test:frontend` runs browser tests. `task check` runs vet, race checks, and browser tests together. Install Playwright's Chromium once using the browser setup command below. Use `task frontend:dev` for the browser preview.
+
 From the repository root:
 
 ```bash

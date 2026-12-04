@@ -15,13 +15,13 @@ tasks:
   build:server:
     desc: Build the headless server (no desktop dependencies required)
     cmds:
-      - go build -o bin/morphnet-server ./cmd/server
+      - go build -o bin/morphnet-server{{exeExt}} ./cmd/server
 
   build:client:
     desc: Build the frontend and desktop client
-    deps: [frontend:install]
+    deps: [frontend:build]
     cmds:
-      - npm --prefix internal/desktop/frontend run desktop:build
+      - go build -o bin/morphnet{{exeExt}} ./cmd/client
 
   run:
     desc: Run the headless server
@@ -35,9 +35,9 @@ tasks:
 
   run:client:
     desc: Build the frontend and run the desktop client
-    deps: [frontend:install]
+    deps: [frontend:build]
     cmds:
-      - npm --prefix internal/desktop/frontend run desktop:dev
+      - go run ./cmd/client
 
   frontend:install:
     desc: Install frontend dependencies from the lockfile
@@ -52,15 +52,47 @@ tasks:
 
   frontend:build:
     desc: Type-check and build the embedded frontend assets
+    run: once
     deps: [frontend:install]
     cmds:
       - npm --prefix internal/desktop/frontend run build
 
+  frontend:dev:
+    desc: Start the browser UI preview (native networking unavailable)
+    deps: [frontend:install]
+    cmds:
+      - npm --prefix internal/desktop/frontend run dev
+
   test:
-    desc: Prepare frontend assets and run all Go tests
+    desc: Prepare frontend assets and run all Go tests (flags after --)
     deps: [frontend:build]
     cmds:
-      - go test ./...
+      - go test {{.CLI_ARGS}} ./...
+
+  test:server:
+    desc: Test the server and shared logic without desktop dependencies
+    cmds:
+      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol
+
+  test:race:
+    desc: Prepare frontend assets and run all Go tests with the race detector
+    deps: [frontend:build]
+    cmds:
+      - go test -race {{.CLI_ARGS}} ./...
+
+  test:frontend:
+    desc: Run browser tests (install Chromium once with npx playwright install chromium)
+    deps: [frontend:install]
+    dir: internal/desktop/frontend
+    cmds:
+      - npm test -- {{.CLI_ARGS}}
+
+  check:
+    desc: Run Go vet, Go race tests, and browser tests
+    cmds:
+      - task: vet
+      - task: test:race
+      - task: test:frontend
 
   fmt:
     desc: Format Go source files

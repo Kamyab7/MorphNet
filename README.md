@@ -28,6 +28,16 @@ Keep `cmd/` entry points focused on starting an application. Shared implementati
 
 With [Go Task](https://taskfile.dev/) installed, `task run` starts the server, `task run:client` starts the desktop app, and `task build` builds both executables under `bin/`. Use `task build:server` or `task build:client` to build one application. Desktop tasks install frontend dependencies; `task test` and `task vet` prepare embedded assets before checking all Go packages.
 
+| Task | Purpose |
+| --- | --- |
+| `task test:server` | Test the server and shared logic without frontend or GTK/WebKit dependencies |
+| `task test:race` | Run all Go tests with race detection |
+| `task test:frontend` | Run the Playwright browser suite |
+| `task check` | Run vet, race tests, and browser tests |
+| `task frontend:dev` | Start the browser UI preview |
+
+Before the first browser test, run `npx playwright install chromium` inside `internal/desktop/frontend` after installing frontend dependencies. Pass test flags after `--`, for example `task test:server -- -race` or `task test:frontend -- --headed`.
+
 ## Start a server
 
 Requires Go 1.26.8+. From the repository root:
