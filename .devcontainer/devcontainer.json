@@ -1,0 +1,16 @@
+{
+  "name": "FeatureFlag Go",
+  "image": "mcr.microsoft.com/devcontainers/go:1.26-bookworm",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "redhat.vscode-yaml"
+      ],
+      "settings": {
+        "editor.formatOnSave": true
+      }
+    }
+  },
+  "postCreateCommand": "go install github.com/go-task/task/v3/cmd/task@v3.42.1 && go mod download"
+}

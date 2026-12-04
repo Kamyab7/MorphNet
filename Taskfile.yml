@@ -1,0 +1,42 @@
+version: '3'
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  build:
+    desc: Build all Go packages
+    cmds:
+      - go build ./...
+
+  run:
+    desc: Run the server command
+    cmds:
+      - go run ./cmd
+
+  test:
+    desc: Run all Go tests
+    cmds:
+      - go test ./...
+
+  fmt:
+    desc: Format Go source files
+    cmds:
+      - go fmt ./...
+
+  vet:
+    desc: Run Go vet on all packages
+    cmds:
+      - go vet ./...
+
+  tidy:
+    desc: Tidy Go module dependencies
+    cmds:
+      - go mod tidy
+
+  clean:
+    desc: Clean Go build and test cache
+    cmds:
+      - go clean ./...
