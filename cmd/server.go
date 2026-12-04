@@ -1,7 +1,88 @@
 package main
 
-import "fmt"
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+
+	"github.com/Kamyab7/MorphNet/connection"
+	"github.com/Kamyab7/MorphNet/control"
+	"github.com/Kamyab7/MorphNet/protocol"
+)
 
 func main() {
-	fmt.Println("server initialized")
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "MorphNet:", err)
+		os.Exit(1)
+	}
+}
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("morphnet-server", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	listen := flags.String("listen", "127.0.0.1:8443", "HTTPS listen address")
+	advertise := flags.String("advertise", "", "client-reachable host:port (defaults to listen address)")
+	stateDir := flags.String("state-dir", "", "private server state directory (default: user config directory/MorphNet/server)")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return fmt.Errorf("invalid server arguments")
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected positional arguments")
+	}
+	if *stateDir == "" {
+		directory, err := os.UserConfigDir()
+		if err != nil {
+			return fmt.Errorf("cannot determine state directory; use --state-dir")
+		}
+		*stateDir = filepath.Join(directory, "MorphNet", "server")
+	}
+	// Validate an explicit advertised endpoint before opening a listener or saving state.
+	if *advertise != "" {
+		p := connection.Profile{Endpoint: *advertise, Fingerprint: fmt.Sprintf("%064d", 0), Token: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
+		if p.Validate() != nil {
+			return fmt.Errorf("invalid --advertise; expected a reachable host:port")
+		}
+	}
+	listener, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return fmt.Errorf("cannot open listen address")
+	}
+	defer listener.Close()
+	endpoint := *advertise
+	if endpoint == "" {
+		endpoint = listener.Addr().String()
+		host, port, _ := net.SplitHostPort(endpoint)
+		if net.ParseIP(host).IsUnspecified() {
+			return fmt.Errorf("--advertise is required when listening on a wildcard address (use a reachable host:port)")
+		}
+		endpoint = net.JoinHostPort(host, port)
+	}
+	identity, err := control.LoadIdentity(*stateDir)
+	if err != nil {
+		return err
+	}
+	profile, err := identity.Profile(endpoint)
+	if err != nil {
+		return fmt.Errorf("invalid advertised endpoint")
+	}
+	invitation, err := connection.Encode(profile)
+	if err != nil {
+		return err
+	}
+	registry := &protocol.Registry{}
+	// Register your own protocol factories here and in the desktop backend registry.
+	fmt.Fprintln(stderr, "MorphNet control server listening on", listener.Addr())
+	fmt.Fprintln(stderr, "Copy the connection string into the desktop app. No VPN protocol is configured.")
+	fmt.Fprintln(stdout, invitation)
+	return control.NewServer(identity, registry).Serve(ctx, listener)
 }
