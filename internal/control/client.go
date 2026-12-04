@@ -13,7 +13,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/connection"
+	"github.com/Kamyab7/MorphNet/internal/connection"
 )
 
 var (

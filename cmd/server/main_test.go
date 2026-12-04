@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/connection"
-	"github.com/Kamyab7/MorphNet/control"
+	"github.com/Kamyab7/MorphNet/internal/connection"
+	"github.com/Kamyab7/MorphNet/internal/control"
 )
 
 type invitationWriter struct{ values chan string }

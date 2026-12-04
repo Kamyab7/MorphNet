@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/connection"
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/connection"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 )
 
 func setup(t *testing.T) (*Server, *Client, connection.Profile, context.CancelFunc, <-chan error) {

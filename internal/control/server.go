@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 )
 
 const SessionTTL = 60 * time.Second

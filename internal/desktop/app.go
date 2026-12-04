@@ -1,21 +1,15 @@
-package main
+package desktop
 
 import (
-	"embed"
-	"log"
-
-	"github.com/Kamyab7/MorphNet/desktop/backend"
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-//go:embed all:frontend/dist
-var assets embed.FS
-
-func main() {
+// Run starts the native desktop application.
+func Run() error {
 	registry := &protocol.Registry{}
 	// Register custom protocol factories here as well as on the server.
-	service := backend.NewService(registry)
+	service := NewService(registry)
 	app := application.New(application.Options{
 		Name:        "MorphNet",
 		Description: "MorphNet control client",
@@ -29,7 +23,5 @@ func main() {
 		BackgroundColour: application.NewRGB(16, 20, 23),
 		URL:              "/",
 	})
-	if err := app.Run(); err != nil {
-		log.Fatal(err)
-	}
+	return app.Run()
 }

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 )
 
 // fake is a test-only protocol, deliberately absent from production binaries.

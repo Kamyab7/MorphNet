@@ -32,3 +32,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Local application binaries
+/bin/
+
+# Go Task execution cache
+/.task/

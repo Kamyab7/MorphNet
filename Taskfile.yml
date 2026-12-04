@@ -7,17 +7,58 @@ tasks:
       - task --list
 
   build:
-    desc: Build all Go packages
+    desc: Build the server and desktop client
     cmds:
-      - go build ./...
+      - task: build:server
+      - task: build:client
+
+  build:server:
+    desc: Build the headless server (no desktop dependencies required)
+    cmds:
+      - go build -o bin/morphnet-server ./cmd/server
+
+  build:client:
+    desc: Build the frontend and desktop client
+    deps: [frontend:install]
+    cmds:
+      - npm --prefix internal/desktop/frontend run desktop:build
 
   run:
-    desc: Run the server command
+    desc: Run the headless server
     cmds:
-      - go run ./cmd
+      - task: run:server
+
+  run:server:
+    desc: Run the headless server (pass flags after --)
+    cmds:
+      - go run ./cmd/server {{.CLI_ARGS}}
+
+  run:client:
+    desc: Build the frontend and run the desktop client
+    deps: [frontend:install]
+    cmds:
+      - npm --prefix internal/desktop/frontend run desktop:dev
+
+  frontend:install:
+    desc: Install frontend dependencies from the lockfile
+    dir: internal/desktop/frontend
+    sources:
+      - package.json
+      - package-lock.json
+    generates:
+      - node_modules/.package-lock.json
+    cmds:
+      - npm ci
+
+  frontend:build:
+    desc: Type-check and build the embedded frontend assets
+    deps: [frontend:install]
+    cmds:
+      - npm --prefix internal/desktop/frontend run build
 
   test:
-    desc: Run all Go tests
+    desc: Prepare frontend assets and run all Go tests
+    deps: [frontend:build]
     cmds:
       - go test ./...
 
@@ -27,12 +68,13 @@ tasks:
       - go fmt ./...
 
   vet:
-    desc: Run Go vet on all packages
+    desc: Prepare frontend assets and vet all Go packages
+    deps: [frontend:build]
     cmds:
       - go vet ./...
 
   tidy:
-    desc: Tidy Go module dependencies
+    desc: Tidy the root Go module dependencies
     cmds:
       - go mod tidy
 

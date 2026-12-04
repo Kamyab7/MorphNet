@@ -1,4 +1,4 @@
-package backend
+package desktop
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/connection"
-	"github.com/Kamyab7/MorphNet/control"
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/connection"
+	"github.com/Kamyab7/MorphNet/internal/control"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 )
 
 func server(t *testing.T) (string, *control.Client, context.CancelFunc) {

@@ -1,14 +1,14 @@
-// Package backend exposes the control-plane client to the Wails frontend.
-package backend
+// Package desktop exposes the control-plane client to the Wails frontend.
+package desktop
 
 import (
 	"context"
 	"sync"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/connection"
-	"github.com/Kamyab7/MorphNet/control"
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/connection"
+	"github.com/Kamyab7/MorphNet/internal/control"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 )
 
 type State struct {

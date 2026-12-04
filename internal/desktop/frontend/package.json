@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "desktop:dev": "npm run build && cd .. && go run .",
+    "desktop:dev": "npm run build && cd ../../.. && go run ./cmd/client",
     "desktop:build": "npm run build && node scripts/build-desktop.mjs",
     "test": "playwright test"
   },

@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-const service = "github.com/Kamyab7/MorphNet/desktop/backend.Service";
+const service = "github.com/Kamyab7/MorphNet/internal/desktop.Service";
 let bridge: NonNullable<Window["wails"]>["Call"] | undefined;
 export const nativeAvailable = () =>
   typeof (bridge || window.wails?.Call)?.ByName === "function";

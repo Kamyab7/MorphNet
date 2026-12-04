@@ -32,7 +32,7 @@ async function mockNative(page: Page) {
         ByName: async (name, ...args) => {
           if (
             !name.startsWith(
-              "github.com/Kamyab7/MorphNet/desktop/backend.Service.",
+              "github.com/Kamyab7/MorphNet/internal/desktop.Service.",
             )
           )
             throw new Error("Wrong binding name");

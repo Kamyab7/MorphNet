@@ -18,7 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Kamyab7/MorphNet/connection"
+	"github.com/Kamyab7/MorphNet/internal/connection"
 )
 
 // Identity holds private server credentials. Never include it in logs or API responses.

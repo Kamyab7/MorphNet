@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/Kamyab7/MorphNet/connection"
-	"github.com/Kamyab7/MorphNet/control"
-	"github.com/Kamyab7/MorphNet/protocol"
+	"github.com/Kamyab7/MorphNet/internal/connection"
+	"github.com/Kamyab7/MorphNet/internal/control"
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 )
 
 func main() {
@@ -80,7 +80,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	registry := &protocol.Registry{}
-	// Register your own protocol factories here and in the desktop backend registry.
+	// Register your own protocol factories here and in the desktop application registry.
 	fmt.Fprintln(stderr, "MorphNet control server listening on", listener.Addr())
 	fmt.Fprintln(stderr, "Copy the connection string into the desktop app. No VPN protocol is configured.")
 	fmt.Fprintln(stdout, invitation)
