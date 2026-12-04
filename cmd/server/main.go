@@ -34,6 +34,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	routing := flags.Bool("routing", false, "enable Linux TUN and scoped IPv4 NAT (requires root and forwarding)")
 	egress := flags.String("egress", "", "server internet egress interface (required with --routing)")
 	cleanup := flags.Bool("cleanup-routing", false, "recover owned Linux network resources and exit")
+	writeConnection := flags.Bool("write-connection-file", false, "write the private connection string to state-dir/connection.txt instead of stdout")
 	listen := flags.String("listen", "127.0.0.1:8443", "HTTPS listen address")
 	udpListen := flags.String("udp-listen", "", "MorphWeft UDP listen address (defaults to HTTPS listen address)")
 	udpAdvertise := flags.String("udp-advertise", "", "client-reachable UDP host:port (defaults to HTTPS advertised address)")
@@ -135,6 +136,35 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	} else {
 		fmt.Fprintln(stderr, "Copy the connection string into the desktop app. MorphWeft is enabled; device routing is not configured.")
 	}
-	fmt.Fprintln(stdout, invitation)
+	if *writeConnection {
+		if err := writeConnectionFile(*stateDir, invitation); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintln(stdout, invitation)
+	}
 	return server.Serve(ctx, listener)
+}
+
+// writeConnectionFile publishes credentials only after routing setup succeeds.
+// The private state directory already exists; atomic replacement preserves the
+// previous complete file on failure and avoids following an output symlink.
+func writeConnectionFile(directory, invitation string) error {
+	file, err := os.CreateTemp(directory, ".connection-*")
+	if err != nil {
+		return fmt.Errorf("cannot create private connection file")
+	}
+	temporary := file.Name()
+	defer os.Remove(temporary)
+	if _, err = file.WriteString(invitation + "\n"); err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		return fmt.Errorf("cannot write private connection file")
+	}
+	if os.Rename(temporary, filepath.Join(directory, "connection.txt")) != nil {
+		return fmt.Errorf("cannot publish private connection file")
+	}
+	return nil
 }

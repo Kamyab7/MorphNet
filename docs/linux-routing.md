@@ -172,6 +172,7 @@ forwarding setting, egress interface or resource conflict fails startup.
 For installation, edit every placeholder in `deploy/morphnet-server.service`:
 
 ```bash
+sudo install -d -o root -g root -m 0700 /var/lib/morphnet
 sudo install -o root -g root -m 0755 bin/morphnet-server /usr/local/bin/morphnet-server
 sudo install -o root -g root -m 0644 deploy/morphnet-server.service /etc/systemd/system/morphnet-server.service
 sudo systemctl daemon-reload
@@ -179,8 +180,10 @@ sudo systemctl enable --now morphnet-server.service
 sudo cat /var/lib/morphnet/connection.txt
 ```
 
-The service writes the intentionally exported connection string into its
-private state directory, and sends sanitized startup/errors to the journal.
+The service uses `--write-connection-file` to publish the intentionally exported
+connection string atomically as mode 0600 in its private state directory. Its
+stdout is disabled; cleanup cannot truncate the file. Sanitized startup/errors
+go to the journal.
 It does not send the connection credential to ordinary service logs. Keep the
 private state directory and connection string secret. To persist forwarding
 across boots, the administrator configures their distribution's sysctl setup;
@@ -308,8 +311,10 @@ The installer owns `/usr/local/bin/morphnet-server`,
 `/etc/sysctl.d/90-morphnet-forwarding.conf`. It enables forwarding, installs and
 enables the service, and verifies that the loopback HTTPS certificate matches
 the printed connection string and that the server reports OS routing available.
-Credentials are never sent before the certificate pin is checked. The private
-connection string is printed only after readiness; it also remains in
+Credentials are never sent before the certificate pin is checked. The installer
+creates the private state directory before starting systemd; the server writes
+`connection.txt` itself using `--write-connection-file`, without systemd stdout
+redirection. The private connection string is printed only after readiness; it also remains in
 `/var/lib/morphnet/connection.txt`. Startup and dependency messages go to stderr.
 
 Rerunning upgrades an installer-managed service while preserving
@@ -368,3 +373,24 @@ fresh/repeated installation, failed-install/upgrade rollback, corrupt downloads,
 and the actual TLS readiness probe (certificate pin, endpoint, routing flag and
 credential redaction). Package/service/sysctl operations use temporary fixtures;
 a real fresh-Droplet installation still requires an administrator-run server test.
+
+### Recovering an older installer's `209/STDOUT` failure
+
+On Ubuntu systemd 255, the old unit's
+`StandardOutput=truncate:/var/lib/morphnet/connection.txt` is opened before
+`StateDirectory=morphnet` is created. On a fresh machine this fails with
+`Failed to set up standard output: No such file or directory`, before the Go
+server starts. Its cleanup command encounters the same output setup failure.
+The current installer creates the state directory explicitly, and the current
+unit uses `StandardOutput=null` with application-managed private file output.
+
+If an older published installer rolled back with that error, run on the server:
+
+```bash
+sudo install -d -o root -g root -m 0700 /var/lib/morphnet
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/install-server.sh | sudo bash
+```
+
+This also works around the missing directory with the older unit. Rerunning the
+installer is necessary after rollback because it restores/removes the deployed
+unit and binary. Do not remove `identity.json`; existing credentials are retained.
