@@ -6,15 +6,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Kamyab7/MorphNet/internal/connection"
 	"github.com/Kamyab7/MorphNet/internal/control"
+	"github.com/Kamyab7/MorphNet/internal/netroute"
 	"github.com/Kamyab7/MorphNet/internal/protocol"
 	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
 )
@@ -208,5 +211,154 @@ func TestMorphWeftReadinessIsSeparateFromServerConnectivity(t *testing.T) {
 	service.Disconnect()
 	if service.Status().Tunnel != "inactive" {
 		t.Fatal("disconnect kept data plane ready")
+	}
+}
+
+type testDevice struct {
+	done chan struct{}
+	once sync.Once
+}
+
+func (d *testDevice) Close() error          { d.once.Do(func() { close(d.done) }); return nil }
+func (d *testDevice) Done() <-chan struct{} { return d.done }
+func (d *testDevice) Err() error            { return nil }
+
+func routedServer(t *testing.T) (string, *control.Server) {
+	t.Helper()
+	identity, e := control.LoadIdentity(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	listener, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	reg := &protocol.Registry{}
+	f := morphweft.Factory{}
+	reg.Register(f)
+	cfg, _ := json.Marshal(morphweft.ServerConfig{Listen: "127.0.0.1:0"})
+	p, e := f.NewServer().Start(context.Background(), cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	server := control.NewServer(identity, reg)
+	server.SetRoutingAvailable(true)
+	server.AttachProtocol(morphweft.ID, p)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx, listener) }()
+	t.Cleanup(func() {
+		cancel()
+		if e := <-done; e != nil {
+			t.Error(e)
+		}
+	})
+	profile, _ := identity.Profile(listener.Addr().String())
+	inv, _ := connection.Encode(profile)
+	return inv, server
+}
+func TestDeviceRoutingReadinessAndRollback(t *testing.T) {
+	for _, failure := range []bool{false, true} {
+		t.Run(fmt.Sprint("setupFailure=", failure), func(t *testing.T) {
+			inv, _ := routedServer(t)
+			reg := &protocol.Registry{}
+			reg.Register(morphweft.Factory{})
+			s := NewService(reg)
+			defer s.ServiceShutdown()
+			d := &testDevice{done: make(chan struct{})}
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			result := make(chan State, 1)
+			s.activate = func(ctx context.Context, r netroute.Request, p morphweft.PacketSession) (routingDevice, error) {
+				if e := r.Validate(); e != nil {
+					t.Error(e)
+				}
+				close(entered)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+				}
+				if failure {
+					return nil, netroute.ErrSetup
+				}
+				return d, nil
+			}
+			go func() { result <- s.Connect(inv) }()
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("routing not attempted")
+			}
+			if state := s.Status(); state.Routing == "active" || state.Phase != "connected" {
+				t.Fatal("premature success", state)
+			}
+			close(release)
+			state := <-result
+			if state.Tunnel != "ready" || state.Phase != "connected" {
+				t.Fatal(state)
+			}
+			if failure {
+				if state.Routing != "error" || strings.Contains(state.Message, "active") {
+					t.Fatal("routing failure displayed success", state)
+				}
+			} else {
+				if state.Routing != "active" {
+					t.Fatal(state)
+				}
+				d.Close()
+				deadline := time.Now().Add(time.Second)
+				for time.Now().Before(deadline) && s.Status().Routing != "error" {
+					time.Sleep(time.Millisecond)
+				}
+				if state = s.Status(); state.Routing != "error" || state.Tunnel != "ready" || state.Phase != "connected" {
+					t.Fatal("helper loss conflated states", state)
+				}
+			}
+			s.Disconnect()
+			if state = s.Status(); state.Routing != "inactive" {
+				t.Fatal("disconnect left routing active", state)
+			}
+		})
+	}
+}
+func TestDisconnectDuringRoutingSetup(t *testing.T) {
+	inv, _ := routedServer(t)
+	reg := &protocol.Registry{}
+	reg.Register(morphweft.Factory{})
+	s := NewService(reg)
+	defer s.ServiceShutdown()
+	entered := make(chan struct{})
+	result := make(chan State, 1)
+	s.activate = func(ctx context.Context, _ netroute.Request, _ morphweft.PacketSession) (routingDevice, error) {
+		close(entered)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	go func() { result <- s.Connect(inv) }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("routing not attempted")
+	}
+	s.Disconnect()
+	select {
+	case state := <-result:
+		if state.Phase != "disconnected" || state.Routing != "inactive" {
+			t.Fatal("late setup restored active routing", state)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("setup did not cancel")
+	}
+}
+
+func TestPinningPreservesStrictProtocolValidation(t *testing.T) {
+	b, e := pinGrantEndpoint(json.RawMessage(`{"endpoint":"server.example:8443","unknown":"reject-me"}`), "192.0.2.1:8443")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(b, &fields) != nil || string(fields["unknown"]) != `"reject-me"` || string(fields["endpoint"]) != `"192.0.2.1:8443"` {
+		t.Fatal("pinning dropped protocol validation fields")
 	}
 }

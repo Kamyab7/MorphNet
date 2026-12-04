@@ -10,7 +10,24 @@ tasks:
     desc: Build the server and desktop client
     cmds:
       - task: build:server
+      - task: build:helper
       - task: build:client
+
+  build:helper:
+    platforms: [linux]
+    desc: Build the Linux privileged routing helper (install as root-owned service)
+    cmds:
+      - go build -o bin/morphnet-helper ./cmd/helper
+
+  test:installer:
+    desc: Check server installer and rollback with isolated fixtures
+    cmds:
+      - scripts/test-install-server.sh
+
+  test:routing:
+    desc: Test Linux routing in isolated user/mount/network namespaces
+    cmds:
+      - scripts/test-linux-routing.sh
 
   build:server:
     desc: Build the headless server (no desktop dependencies required)
@@ -72,7 +89,7 @@ tasks:
   test:server:
     desc: Test the server and shared logic without desktop dependencies
     cmds:
-      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol/...
+      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol/... ./internal/netroute
 
   test:race:
     desc: Prepare frontend assets and run all Go tests with the race detector

@@ -1,0 +1,36 @@
+[Unit]
+Description=MorphNet headless VPN server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace addresses and eth0 with this server's actual endpoints and egress.
+# Bind UDP to a concrete local address on a server with multiple uplinks.
+ExecStart=/usr/local/bin/morphnet-server --listen :8443 --advertise vpn.example.com:8443 --udp-listen 203.0.113.10:8443 --routing --egress eth0 --state-dir /var/lib/morphnet
+ExecStopPost=/usr/local/bin/morphnet-server --cleanup-routing
+Restart=on-failure
+RestartSec=2
+StateDirectory=morphnet
+StateDirectoryMode=0700
+RuntimeDirectory=morphnet-server
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+StandardOutput=truncate:/var/lib/morphnet/connection.txt
+StandardError=journal
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+ReadWritePaths=/run/morphnet-server /var/lib/morphnet
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

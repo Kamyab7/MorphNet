@@ -27,8 +27,13 @@ func main() {
 	}
 }
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	flags := flag.NewFlagSet("morphnet-server", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	routing := flags.Bool("routing", false, "enable Linux TUN and scoped IPv4 NAT (requires root and forwarding)")
+	egress := flags.String("egress", "", "server internet egress interface (required with --routing)")
+	cleanup := flags.Bool("cleanup-routing", false, "recover owned Linux network resources and exit")
 	listen := flags.String("listen", "127.0.0.1:8443", "HTTPS listen address")
 	udpListen := flags.String("udp-listen", "", "MorphWeft UDP listen address (defaults to HTTPS listen address)")
 	udpAdvertise := flags.String("udp-advertise", "", "client-reachable UDP host:port (defaults to HTTPS advertised address)")
@@ -42,6 +47,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected positional arguments")
+	}
+	if *cleanup {
+		return cleanupRouting()
+	}
+	if *routing && *egress == "" {
+		return fmt.Errorf("--egress is required with --routing")
+	}
+	if !*routing && *egress != "" {
+		return fmt.Errorf("--egress requires --routing")
 	}
 	if *stateDir == "" {
 		directory, err := os.UserConfigDir()
@@ -101,13 +115,26 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer transport.Close()
+	if *routing {
+		transport, err = routeServer(ctx, transport, *egress)
+		if err != nil {
+			return err
+		}
+		defer transport.Close()
+		go func() { <-transport.(protocol.MonitoredSession).Done(); cancel() }()
+	}
 	server := control.NewServer(identity, registry)
 	if err := server.AttachProtocol(factory.ID(), transport); err != nil {
 		return err
 	}
 	fmt.Fprintln(stderr, "MorphWeft raw UDP transport listening on", *udpListen)
 	fmt.Fprintln(stderr, "MorphNet control server listening on", listener.Addr())
-	fmt.Fprintln(stderr, "Copy the connection string into the desktop app. MorphWeft is enabled; device routing is not configured.")
+	if *routing {
+		server.SetRoutingAvailable(true)
+		fmt.Fprintln(stderr, "Linux IPv4 forwarding/NAT active; clients block IPv6 internet traffic.")
+	} else {
+		fmt.Fprintln(stderr, "Copy the connection string into the desktop app. MorphWeft is enabled; device routing is not configured.")
+	}
 	fmt.Fprintln(stdout, invitation)
 	return server.Serve(ctx, listener)
 }

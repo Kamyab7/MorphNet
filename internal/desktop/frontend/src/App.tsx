@@ -20,6 +20,18 @@ export default function App() {
   const [connection, setConnection] = useState("");
   const [native, setNative] = useState(nativeAvailable);
   const request = useRef(0);
+  const sample = useRef({ time: performance.now(), up: 0, down: 0 });
+  const [rates, setRates] = useState({ up: 0, down: 0 });
+  useEffect(() => {
+    const now = performance.now();
+    const seconds = (now - sample.current.time) / 1000;
+    const { uploadedBytes: up, downloadedBytes: down } = state.traffic;
+    setRates({
+      up: state.routing === "active" && seconds > 0 ? Math.max(0, up - sample.current.up) * 8 / seconds / 1e6 : 0,
+      down: state.routing === "active" && seconds > 0 ? Math.max(0, down - sample.current.down) * 8 / seconds / 1e6 : 0,
+    });
+    sample.current = { time: now, up, down };
+  }, [state]);
   useEffect(() => {
     let mounted = true;
     const refresh = async () => {
@@ -84,7 +96,7 @@ export default function App() {
       </header>
       <section className="connection" aria-label="Server connection">
         <button
-          className={`power-button ${state.phase === "connected" ? "on" : ""}`}
+          className={`power-button ${state.routing === "active" ? "on" : ""}`}
           type="button"
           aria-label={active ? "Disconnect from server" : "Connect to server"}
           aria-pressed={active}
@@ -97,7 +109,7 @@ export default function App() {
           {labels[state.phase]}
         </p>
         <p
-          className={`connection-message ${state.phase === "error" ? "error" : ""}`}
+          className={`connection-message ${state.phase === "error" || state.routing === "error" ? "error" : ""}`}
           aria-live="polite"
           role={state.phase === "error" ? "alert" : undefined}
         >
@@ -130,7 +142,7 @@ export default function App() {
             Download
           </h2>
           <p aria-label="Download speed">
-            <span>0.00</span>
+            <span>{rates.down.toFixed(2)}</span>
             <small>Mbps</small>
           </p>
         </div>
@@ -140,12 +152,14 @@ export default function App() {
             Upload
           </h2>
           <p aria-label="Upload speed">
-            <span>0.00</span>
+            <span>{rates.up.toFixed(2)}</span>
             <small>Mbps</small>
           </p>
         </div>
       </section>
-      <footer>No device routing · No traffic protection</footer>
+      <footer>{state.routing === "active"
+        ? "Transport ready · IPv4 routed · IPv6 blocked"
+        : "No device routing · No traffic protection"}</footer>
     </main>
   );
 }

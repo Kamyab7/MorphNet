@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Kamyab7/MorphNet/internal/protocol"
@@ -43,6 +44,7 @@ type Server struct {
 	mu        sync.Mutex
 	sessions  map[string]time.Time
 	providers map[string]protocol.Session
+	routing   atomic.Bool
 	now       func() time.Time
 }
 
@@ -53,8 +55,11 @@ func NewServer(identity *Identity, registry *protocol.Registry) *Server {
 	return &Server{identity: identity, registry: registry, sessions: make(map[string]time.Time), providers: make(map[string]protocol.Session), now: time.Now}
 }
 func (s *Server) info() ServerInfo {
-	return ServerInfo{ID: s.identity.ID, Name: s.identity.Name, Protocols: s.registry.IDs(), VPNAvailable: false}
+	return ServerInfo{ID: s.identity.ID, Name: s.identity.Name, Protocols: s.registry.IDs(), VPNAvailable: s.routing.Load()}
 }
+
+// SetRoutingAvailable reports OS adapter readiness, not a cryptographic security guarantee.
+func (s *Server) SetRoutingAvailable(active bool) { s.routing.Store(active) }
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

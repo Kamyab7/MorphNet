@@ -1,5 +1,6 @@
 export type State = {
   phase: "disconnected" | "connecting" | "connected" | "error";
+  routing: "inactive" | "connecting" | "active" | "error";
   tunnel: "inactive" | "connecting" | "ready" | "error";
   endpoint: string;
   serverName: string;
@@ -48,6 +49,7 @@ export function call(
   return (bridge || window.wails!.Call).ByName(`${service}.${method}`, ...args);
 }
 export const disconnected: State = {
+  routing: "inactive",
   phase: "disconnected",
   tunnel: "inactive",
   endpoint: "",

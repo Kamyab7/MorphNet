@@ -2,7 +2,7 @@
 
 MorphWeft is an experimental raw IPv4/IPv6 packet transport over UDP. It interleaves packet fragments diagonally before AES-256-GCM encryption. The custom byte transformation defines the format; security depends on the cryptographic construction and private grants, not on keeping the format secret. This implementation has not received an independent security review and makes no claim of being unprecedented, undetectable, or production-ready.
 
-There is no Linux TUN adapter, routing, DNS setup, forwarding/NAT, or privilege helper in this change. A successful UDP activation means **raw transport ready**, not a protected device or working internet VPN.
+The separate Linux adapter supplies TUN, IPv4 internet routing, per-link DNS, scoped forwarding/NAT and an authenticated privilege helper; see [Linux routing](../../../docs/linux-routing.md). IPv6 internet is blocked in that mode. A successful UDP activation alone means **raw transport ready**. The desktop reports OS routing independently.
 
 ## Bootstrap and adapter boundary
 
@@ -31,9 +31,9 @@ The factory ID is `morphweft-v1`. Existing `protocol.Factory`, `Client`, `Server
 - `protocol.ConfigRenewingClient`: an HTTPS grant callback installed before `Connect`.
 - `protocol.RenewalProvider` / `RenewalRequester`: a server soft-limit hint carried in the control heartbeat's optional `renewProtocols` array.
 
-A client session implements `morphweft.PacketSession`: `WritePacket(ctx, []byte)` and `ReadPacket(ctx) ([]byte, error)`. A server implements `morphweft.PacketServer`: packet writes take a control-session owner ID, and reads return `PeerPacket{ClientID, Data}`. Writes copy their input and reject a full queue instead of blocking. Reads honor cancellation. This is the boundary for a future TUN adapter.
+A client session implements `morphweft.PacketSession`: `WritePacket(ctx, []byte)` and `ReadPacket(ctx) ([]byte, error)`. A server implements `morphweft.PacketServer`: packet writes take a control-session owner ID, and reads return `PeerPacket{ClientID, Data}`. Writes copy their input and reject a full queue instead of blocking. Reads honor cancellation. The Linux adapter uses this boundary without altering the wire format.
 
-The applications register MorphWeft by default. The server starts and attaches its provider before printing the connection string. The desktop obtains a private grant and waits for activation. Its `phase` field still describes HTTPS connectivity; `tunnel` independently reports `inactive`, `connecting`, `ready`, or `error`. `vpnAvailable` remains false because OS routing is absent.
+The applications register MorphWeft by default. The server starts and attaches its provider before printing the connection string. The desktop obtains a private grant and waits for activation. Its `phase` field still describes HTTPS connectivity; `tunnel` independently reports `inactive`, `connecting`, `ready`, or `error`. `vpnAvailable` reports server adapter availability; the desktop's independent `routing` state reports its local device activation.
 
 ## Record format
 
