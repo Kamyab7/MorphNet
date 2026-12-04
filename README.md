@@ -1,2 +1,131 @@
 # MorphNet
-A network that changes its form
+
+A small desktop control client and headless server with a shared Go interface for custom VPN protocols.
+
+**This version establishes an authenticated server connection only. No VPN protocol is included, no device traffic is routed, and the client reports zero VPN traffic.**
+
+## Start a server
+
+Requires Go 1.26.8+. From the repository root:
+
+```bash
+go run ./cmd
+```
+
+The server immediately listens on `127.0.0.1:8443` and prints a `morphnet://v1/…` connection string to stdout. Startup information and errors go to stderr. Press Ctrl+C to shut down gracefully.
+
+For a public Linux VPS:
+
+```bash
+go run ./cmd --listen :8443 --advertise vpn.example.com:8443
+```
+
+Replace `vpn.example.com` with your VPS hostname or public IP, and allow inbound **TCP 8443** in the VPS firewall and hosting provider's security rules. The advertised address must be reachable from the client. Binding a wildcard address requires `--advertise`; there is no external IP lookup, NAT traversal, or automatic firewall modification.
+
+Build a standalone server with `go build -o morphnet-server ./cmd`. No administrator access, TUN device, certificate authority, or external service is needed for the control connection.
+
+### Server identity and connection strings
+
+On first startup, MorphNet generates an ECDSA self-signed TLS certificate, a random server ID, and a 256-bit bearer token. They persist in `identity.json` under `$XDG_CONFIG_HOME/MorphNet/server` (normally `~/.config/MorphNet/server` on Linux). Use `--state-dir /your/private/directory` to override it. The directory is mode `0700`; the file is mode `0600`. Corrupt or expired identities cause startup to fail rather than silently replacing credentials. Concurrent first starts publish a single complete identity atomically.
+
+The connection string includes the endpoint, certificate SHA-256 pin, and bearer token. Treat it as a password: anyone holding it can create control sessions. Share it through a trusted channel. It is encoded, **not encrypted**. Certificate pinning verifies the exact server certificate and its validity dates without trusting a public CA. TLS 1.3 is required; the client follows neither redirects nor environment-configured proxies.
+
+Credentials survive restarts. To revoke all existing strings, stop the server, remove its private `identity.json`, and restart; distribute the newly printed string. This changes both the certificate and token. All clients currently share one server credential; there is no per-user provisioning in this version. Back up the private identity if the same strings must survive a move.
+
+## Connect the desktop app
+
+Follow the [desktop setup guide](desktop/README.md) to install Linux GTK/WebKit dependencies. From the repository root:
+
+```bash
+cd desktop/frontend
+npm ci
+npm run desktop:dev
+```
+
+Paste the server's full connection string into the input and click the power button. The app shows **Connected to server** and **No VPN protocol configured**. The imported endpoint appears below the input. Click again to disconnect. Closing the app also deletes its session when reachable.
+
+The client refreshes its session every 10 seconds. An unsuccessful refresh clears connected state. Inactive sessions expire after 60 seconds; expiry is enforced on access and pruned periodically. Restarting the server clears all sessions. Imported credentials remain in process memory only and are not saved to local storage or a config file.
+
+Browser preview (`npm run dev`) renders the compact UI but explicitly requires the desktop app for networking. The server does not expose a UI.
+
+## Implement your own protocol
+
+The public `protocol` package defines:
+
+```go
+type Factory interface {
+    ID() string
+    NewClient() Client
+    NewServer() Server
+}
+
+type Client interface {
+    Connect(context.Context, json.RawMessage) (Session, error)
+}
+
+type Server interface {
+    Start(context.Context, json.RawMessage) (Session, error)
+}
+
+type Session interface {
+    Close() error
+    Stats() Stats
+}
+```
+
+`Stats` contains `UploadedBytes` and `DownloadedBytes` payload counters. A session must support concurrent `Stats` and idempotent `Close`; canceling the startup context must release its resources. Configuration is opaque JSON: your implementation validates it and owns its encryption, transport, TUN setup, routing, and privileges. Factory IDs are stable wire-version identifiers such as `my-protocol-v1`; duplicate or invalid IDs are rejected. The zero-value registry is usable and safe for concurrent access.
+
+Implement both sides in a Go package, then register its factory in the registries in `cmd/server.go` and `desktop/main.go` before building. For example, after importing your own implementation:
+
+```go
+if err := registry.Register(myprotocol.Factory{}); err != nil {
+    log.Fatal(err)
+}
+```
+
+The server advertises registered IDs; the desktop service identifies those registered on both sides. **Registration is discovery, not activation.** The current control session never automatically invokes a custom protocol or reports an active VPN. When adding an actual protocol, the integrating application must supply its JSON configuration, call the factory's `NewServer().Start(...)` / `NewClient().Connect(...)`, own their contexts and sessions, and wire that lifecycle to the control client. No generic protocol-configuration exchange or VPN activation endpoint is shipped yet. The test-only fake in `protocol/protocol_test.go` demonstrates the interface without shipping a built-in tunnel.
+
+The public `connection` package provides strict `Encode`, `Parse`, and `Profile.Validate` APIs. Profile formatting redacts credentials; explicitly encoding or serializing credentials is reserved for intentional sharing. The desktop has its own Go module and consumes the root module through a local replacement, so keep both directories in the checkout.
+
+## Control API
+
+Every endpoint requires `Authorization: Bearer <token>` over pinned HTTPS. Responses are JSON with `Cache-Control: no-store`; successful DELETE returns no content.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/v1/info` | Server ID/name, registered protocol IDs, and `vpnAvailable: false` |
+| POST | `/v1/sessions` | Empty body; creates a random control session and returns server info, expiry, and zero traffic counters |
+| GET | `/v1/sessions/{id}` | Refreshes an unexpired session for another 60 seconds |
+| DELETE | `/v1/sessions/{id}` | Removes a session |
+
+Responses use 401 for failed authentication, 404 for missing/expired sessions, 400 for invalid POST bodies, and 503 when the 1,024-session limit is reached. The Go client treats deletion of an already missing session as successful. Control requests have timeouts and bounded response sizes; credentials are not included in error messages.
+
+## Validation
+
+Root Go packages:
+
+```bash
+go test -race ./...
+go vet ./...
+go build ./...
+```
+
+Desktop Go packages (separate module):
+
+```bash
+cd desktop
+go test -race ./...
+go vet ./...
+```
+
+Frontend:
+
+```bash
+cd desktop/frontend
+npm ci
+npm run build
+npx playwright install chromium
+npm test
+```
+
+Tests cover parsing and redaction, pinned TLS and token failures, identity persistence/concurrent creation, session expiry and limits, cancellation/shutdown, protocol registry/lifecycle behavior, desktop status transitions, browser-only restrictions, keyboard access, and compact layouts. Go backend tests use real HTTPS connections; browser tests use a mock Wails binding to exercise UI states.
