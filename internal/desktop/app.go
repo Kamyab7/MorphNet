@@ -2,13 +2,17 @@ package desktop
 
 import (
 	"github.com/Kamyab7/MorphNet/internal/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Run starts the native desktop application.
 func Run() error {
 	registry := &protocol.Registry{}
-	// Register custom protocol factories here as well as on the server.
+	// Register additional custom protocol factories here as well as on the server.
+	if err := registry.Register(morphweft.Factory{}); err != nil {
+		return err
+	}
 	service := NewService(registry)
 	app := application.New(application.Options{
 		Name:        "MorphNet",

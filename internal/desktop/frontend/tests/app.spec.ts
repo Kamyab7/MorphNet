@@ -4,6 +4,7 @@ async function mockNative(page: Page) {
   await page.addInitScript(() => {
     const off = {
       phase: "disconnected",
+      tunnel: "inactive",
       endpoint: "",
       serverName: "",
       message: "",
@@ -19,12 +20,20 @@ async function mockNative(page: Page) {
         };
       };
       loseConnection: () => void;
+      loseTransport: () => void;
     };
     app.loseConnection = () => {
       state = {
         ...off,
         phase: "error",
         message: "cannot reach the control server",
+      };
+    };
+    app.loseTransport = () => {
+      state = {
+        ...state,
+        tunnel: "error",
+        message: "Raw transport lost; server remains connected",
       };
     };
     app.wails = {
@@ -61,6 +70,12 @@ async function mockNative(page: Page) {
                     serverName: "My server",
                     message: "No VPN protocol configured",
                   };
+            if (args[0] === "morphnet://morphweft")
+              state = {
+                ...state,
+                tunnel: "ready",
+                message: "Raw transport ready · No device routing",
+              };
             return { ...state };
           }
           throw new Error("Unknown binding");
@@ -164,8 +179,31 @@ for (const size of [
       ),
     ).toBe(true);
     await expect(
-      page.getByText("No VPN protocol active · No traffic protection"),
+      page.getByText("No device routing · No traffic protection"),
     ).toBeInViewport();
     expect(errors).toEqual([]);
   });
 }
+
+test("raw transport readiness and failure do not imply device routing", async ({
+  page,
+}) => {
+  await mockNative(page);
+  await page.goto("/");
+  await page.getByLabel("Connection string").fill("morphnet://morphweft");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+  await expect(
+    page.getByText("Raw transport ready · No device routing"),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { loseTransport: () => void }).loseTransport(),
+  );
+  await expect(
+    page.getByText("Raw transport lost; server remains connected"),
+  ).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+  await expect(
+    page.getByText("No device routing · No traffic protection"),
+  ).toBeVisible();
+});

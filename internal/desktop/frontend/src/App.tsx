@@ -98,6 +98,7 @@ export default function App() {
         </p>
         <p
           className={`connection-message ${state.phase === "error" ? "error" : ""}`}
+          aria-live="polite"
           role={state.phase === "error" ? "alert" : undefined}
         >
           {!native
@@ -144,7 +145,7 @@ export default function App() {
           </p>
         </div>
       </section>
-      <footer>No VPN protocol active · No traffic protection</footer>
+      <footer>No device routing · No traffic protection</footer>
     </main>
   );
 }

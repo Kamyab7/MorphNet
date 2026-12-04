@@ -1,5 +1,6 @@
 export type State = {
   phase: "disconnected" | "connecting" | "connected" | "error";
+  tunnel: "inactive" | "connecting" | "ready" | "error";
   endpoint: string;
   serverName: string;
   message: string;
@@ -48,6 +49,7 @@ export function call(
 }
 export const disconnected: State = {
   phase: "disconnected",
+  tunnel: "inactive",
   endpoint: "",
   serverName: "",
   message: "",

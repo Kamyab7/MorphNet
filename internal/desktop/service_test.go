@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/Kamyab7/MorphNet/internal/connection"
 	"github.com/Kamyab7/MorphNet/internal/control"
 	"github.com/Kamyab7/MorphNet/internal/protocol"
+	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
 )
 
 func server(t *testing.T) (string, *control.Client, context.CancelFunc) {
@@ -149,5 +151,62 @@ func TestCancelPendingConnection(t *testing.T) {
 	}
 	if s.Status().Phase != "disconnected" {
 		t.Fatal("late connection restored state")
+	}
+}
+
+func TestMorphWeftReadinessIsSeparateFromServerConnectivity(t *testing.T) {
+	identity, err := control.LoadIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	factory := morphweft.Factory{}
+	registry := &protocol.Registry{}
+	_ = registry.Register(factory)
+	config, _ := json.Marshal(morphweft.ServerConfig{Listen: "127.0.0.1:0"})
+	udp, err := factory.NewServer().Start(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	server := control.NewServer(identity, registry)
+	if err = server.AttachProtocol(factory.ID(), udp); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx, listener) }()
+	defer func() { cancel(); <-done }()
+	p, _ := identity.Profile(listener.Addr().String())
+	invitation, _ := connection.Encode(p)
+	service := NewService(registry)
+	service.heartbeat = 15 * time.Millisecond
+	defer service.ServiceShutdown()
+	state := service.Connect(invitation)
+	if state.Phase != "connected" || state.Tunnel != "ready" || state.Traffic != (protocol.Stats{}) || !strings.Contains(state.Message, "No device routing") {
+		t.Fatal(state)
+	}
+	service.mu.Lock()
+	dataSession := service.transport
+	service.mu.Unlock()
+	if err = dataSession.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if service.Status().Tunnel == "error" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if state = service.Status(); state.Phase != "connected" || state.Tunnel != "error" {
+		t.Fatal("data failure changed control connectivity", state)
+	}
+	service.Disconnect()
+	if service.Status().Tunnel != "inactive" {
+		t.Fatal("disconnect kept data plane ready")
 	}
 }
