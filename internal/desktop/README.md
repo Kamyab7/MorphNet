@@ -1,0 +1,78 @@
+# MorphNet Desktop
+
+The desktop implementation lives here, under the root Go module. `cmd/client/main.go` starts `desktop.Run()`, `app.go` creates the Wails window, `service.go` exposes the control client to the frontend, and `assets.go` embeds the generated `frontend/dist` directory. There is no separate desktop Go module or local module replacement.
+
+The compact window is 360 × 500, with a 320 × 480 minimum. Shared protocol interfaces, connection-string parsing, and HTTPS control logic live beside this package under `internal/`.
+
+## Run
+
+Requires Go 1.26.8+, Node.js 22.12+, npm, and native platform dependencies. Linux is the supported/tested platform.
+
+On Ubuntu 24.04+ / Debian 13+, install these once:
+
+```bash
+sudo apt update
+sudo apt install build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+```
+
+Start the server in a separate terminal, from the repository root:
+
+```bash
+go run ./cmd/server
+```
+
+It prints a `morphnet://v1/…` connection string. Then launch the desktop app, also from the repository root:
+
+```bash
+npm --prefix internal/desktop/frontend ci
+npm --prefix internal/desktop/frontend run desktop:dev
+```
+
+Alternatively, after installing Go Task, use `task run:client`; it installs frontend dependencies, builds the UI, and runs the client. Once the frontend is built, `go run ./cmd/client` runs the client directly.
+
+Paste the connection string and click the power button. A connected server is **not an active VPN**: no protocol ships with this version, no traffic is routed, and download/upload remain zero. Click again to disconnect; closing the app cleans up the control session. The connection string is masked in the UI and kept in memory only.
+
+For remote Linux servers, use `go run ./cmd/server --listen :8443 --advertise YOUR_PUBLIC_IP:8443`, and allow inbound TCP 8443. See the [root guide](../../README.md) for identity storage, API endpoints, and implementing a protocol in your fork.
+
+## Preview and build
+
+From the repository root:
+
+```bash
+npm --prefix internal/desktop/frontend run dev
+```
+
+Open <http://127.0.0.1:5173>. Browser preview disables connection controls because native desktop networking is required. The native app loads the Wails runtime and calls the bound `internal/desktop.Service` Go methods.
+
+```bash
+npm --prefix internal/desktop/frontend run desktop:build
+```
+
+Output: `bin/morphnet` (`morphnet.exe` on Windows) at the repository root. This is an unsigned executable. Wails project metadata remains in `internal/desktop/wails.yaml`; the npm scripts and Taskfile select `cmd/client` as the executable entry point.
+
+Build the frontend before testing or building Go packages that import `internal/desktop`, since `frontend/dist` is embedded and not committed. Restart the native app after UI edits.
+
+## Checks
+
+From the repository root:
+
+```bash
+npm --prefix internal/desktop/frontend ci
+npm --prefix internal/desktop/frontend run build
+go test -race ./...
+go vet ./...
+```
+
+All Go packages now use these root commands. GTK/WebKit dependencies are required for checks spanning the desktop package. Building only `cmd/server` requires no desktop dependencies.
+
+For browser tests:
+
+```bash
+cd internal/desktop/frontend
+npx playwright install chromium
+npm test
+```
+
+The browser suite mocks the Wails binding to test import, cancel, reconnect, errors, connection loss, zero VPN traffic, and both compact window sizes. Supply an existing Chromium through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if needed. Go tests cover the real HTTPS control flow and shutdown/cancellation behavior.
+
+Fonts and icons are bundled locally: Inter (SIL Open Font License) and Lucide (ISC).

@@ -1,15 +1,39 @@
 # MorphNet
 
-A small desktop control client and headless server with a shared Go interface for custom VPN protocols.
+A small desktop control client and headless server with a shared internal Go interface for custom VPN protocols.
 
 **This version establishes an authenticated server connection only. No VPN protocol is included, no device traffic is routed, and the client reports zero VPN traffic.**
+
+## Project structure
+
+```text
+cmd/
+  server/main.go          Headless server entry point
+  client/main.go          Desktop client entry point
+internal/
+  protocol/               Protocol interfaces and registry
+  connection/             Connection-string encoding and validation
+  control/                HTTPS server, client, identity, and sessions
+  desktop/
+    app.go                Wails application setup
+    service.go            Go methods exposed to the UI
+    assets.go             Embeds frontend/dist after the frontend build
+    frontend/             React/TypeScript UI and npm tooling
+go.mod                    One Go module for the entire project
+Taskfile.yml              Server, client, build, and check commands
+bin/                      Ignored build output
+```
+
+Keep `cmd/` entry points focused on starting an application. Shared implementation and fork-specific protocols belong under `internal/`. After building the frontend, `go run ./cmd/client` launches the desktop client directly.
+
+With [Go Task](https://taskfile.dev/) installed, `task run` starts the server, `task run:client` starts the desktop app, and `task build` builds both executables under `bin/`. Use `task build:server` or `task build:client` to build one application. Desktop tasks install frontend dependencies; `task test` and `task vet` prepare embedded assets before checking all Go packages.
 
 ## Start a server
 
 Requires Go 1.26.8+. From the repository root:
 
 ```bash
-go run ./cmd
+go run ./cmd/server
 ```
 
 The server immediately listens on `127.0.0.1:8443` and prints a `morphnet://v1/â€¦` connection string to stdout. Startup information and errors go to stderr. Press Ctrl+C to shut down gracefully.
@@ -17,12 +41,12 @@ The server immediately listens on `127.0.0.1:8443` and prints a `morphnet://v1/â
 For a public Linux VPS:
 
 ```bash
-go run ./cmd --listen :8443 --advertise vpn.example.com:8443
+go run ./cmd/server --listen :8443 --advertise vpn.example.com:8443
 ```
 
 Replace `vpn.example.com` with your VPS hostname or public IP, and allow inbound **TCP 8443** in the VPS firewall and hosting provider's security rules. The advertised address must be reachable from the client. Binding a wildcard address requires `--advertise`; there is no external IP lookup, NAT traversal, or automatic firewall modification.
 
-Build a standalone server with `go build -o morphnet-server ./cmd`. No administrator access, TUN device, certificate authority, or external service is needed for the control connection.
+Build a standalone server with `go build -o bin/morphnet-server ./cmd/server`. No administrator access, TUN device, certificate authority, or external service is needed for the control connection.
 
 ### Server identity and connection strings
 
@@ -34,10 +58,10 @@ Credentials survive restarts. To revoke all existing strings, stop the server, r
 
 ## Connect the desktop app
 
-Follow the [desktop setup guide](desktop/README.md) to install Linux GTK/WebKit dependencies. From the repository root:
+Follow the [desktop setup guide](internal/desktop/README.md) to install Linux GTK/WebKit dependencies. From the repository root:
 
 ```bash
-cd desktop/frontend
+cd internal/desktop/frontend
 npm ci
 npm run desktop:dev
 ```
@@ -50,7 +74,7 @@ Browser preview (`npm run dev`) renders the compact UI but explicitly requires t
 
 ## Implement your own protocol
 
-The public `protocol` package defines:
+The `internal/protocol` package defines:
 
 ```go
 type Factory interface {
@@ -75,7 +99,7 @@ type Session interface {
 
 `Stats` contains `UploadedBytes` and `DownloadedBytes` payload counters. A session must support concurrent `Stats` and idempotent `Close`; canceling the startup context must release its resources. Configuration is opaque JSON: your implementation validates it and owns its encryption, transport, TUN setup, routing, and privileges. Factory IDs are stable wire-version identifiers such as `my-protocol-v1`; duplicate or invalid IDs are rejected. The zero-value registry is usable and safe for concurrent access.
 
-Implement both sides in a Go package, then register its factory in the registries in `cmd/server.go` and `desktop/main.go` before building. For example, after importing your own implementation:
+Implement both sides in a Go package, then register its factory in the registries in `cmd/server/main.go` and `internal/desktop/app.go` before building. For example, after importing your own implementation:
 
 ```go
 if err := registry.Register(myprotocol.Factory{}); err != nil {
@@ -83,9 +107,9 @@ if err := registry.Register(myprotocol.Factory{}); err != nil {
 }
 ```
 
-The server advertises registered IDs; the desktop service identifies those registered on both sides. **Registration is discovery, not activation.** The current control session never automatically invokes a custom protocol or reports an active VPN. When adding an actual protocol, the integrating application must supply its JSON configuration, call the factory's `NewServer().Start(...)` / `NewClient().Connect(...)`, own their contexts and sessions, and wire that lifecycle to the control client. No generic protocol-configuration exchange or VPN activation endpoint is shipped yet. The test-only fake in `protocol/protocol_test.go` demonstrates the interface without shipping a built-in tunnel.
+The server advertises registered IDs; the desktop service identifies those registered on both sides. **Registration is discovery, not activation.** The current control session never automatically invokes a custom protocol or reports an active VPN. When adding an actual protocol, the integrating application must supply its JSON configuration, call the factory's `NewServer().Start(...)` / `NewClient().Connect(...)`, own their contexts and sessions, and wire that lifecycle to the control client. No generic protocol-configuration exchange or VPN activation endpoint is shipped yet. The test-only fake in `internal/protocol/protocol_test.go` demonstrates the interface without shipping a built-in tunnel.
 
-The public `connection` package provides strict `Encode`, `Parse`, and `Profile.Validate` APIs. Profile formatting redacts credentials; explicitly encoding or serializing credentials is reserved for intentional sharing. The desktop has its own Go module and consumes the root module through a local replacement, so keep both directories in the checkout.
+The `internal/connection` package provides strict `Encode`, `Parse`, and `Profile.Validate` APIs. Profile formatting redacts credentials; explicitly encoding or serializing credentials is reserved for intentional sharing. There is one Go module at the repository root. This project is intended to be forked and customized; implementation packages are under `internal/`, rather than published as a library.
 
 ## Control API
 
@@ -102,26 +126,26 @@ Responses use 401 for failed authentication, 404 for missing/expired sessions, 4
 
 ## Validation
 
-Root Go packages:
+All Go packages use the root module. Build the frontend before testing, vetting, or building the desktop package, because its generated assets are embedded:
 
 ```bash
+npm --prefix internal/desktop/frontend ci
+npm --prefix internal/desktop/frontend run build
 go test -race ./...
 go vet ./...
 go build ./...
 ```
 
-Desktop Go packages (separate module):
+Building only the server does not require the frontend, GTK/WebKit, or CGO:
 
 ```bash
-cd desktop
-go test -race ./...
-go vet ./...
+CGO_ENABLED=0 go build -o bin/morphnet-server ./cmd/server
 ```
 
 Frontend:
 
 ```bash
-cd desktop/frontend
+cd internal/desktop/frontend
 npm ci
 npm run build
 npx playwright install chromium
