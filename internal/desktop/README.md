@@ -32,9 +32,9 @@ npm --prefix internal/desktop/frontend run desktop:dev
 
 Alternatively, after installing Go Task, use `task run:client`; it installs frontend dependencies, builds the UI, and runs the client. Once the frontend is built, `go run ./cmd/client` runs the client directly.
 
-Paste the connection string and click the power button. A connected server is **not an active VPN**: no protocol ships with this version, no traffic is routed, and download/upload remain zero. Click again to disconnect; closing the app cleans up the control session. The connection string is masked in the UI and kept in memory only.
+Paste the connection string and click the power button. The status separately reports server connectivity and MorphWeft raw UDP readiness. A connected server or ready raw transport is **not an active device VPN**: TUN, routing, DNS, and privilege handling are not implemented, and download/upload stay zero without a packet adapter. Click again to disconnect; closing the app cleans up the data transport and control session. The connection string is masked in the UI and kept in memory only.
 
-For remote Linux servers, use `go run ./cmd/server --listen :8443 --advertise YOUR_PUBLIC_IP:8443`, and allow inbound TCP 8443. See the [root guide](../../README.md) for identity storage, API endpoints, and implementing a protocol in your fork.
+For remote Linux servers, use `go run ./cmd/server --listen :8443 --advertise YOUR_PUBLIC_IP:8443`, and allow inbound TCP and UDP 8443. See the [root guide](../../README.md) for identity storage, API endpoints, and implementing a protocol in your fork.
 
 ## Preview and build
 
@@ -77,6 +77,6 @@ npx playwright install chromium
 npm test
 ```
 
-The browser suite mocks the Wails binding to test import, cancel, reconnect, errors, connection loss, zero VPN traffic, and both compact window sizes. Supply an existing Chromium through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if needed. Go tests cover the real HTTPS control flow and shutdown/cancellation behavior.
+The browser suite mocks the Wails binding to test import, cancel, reconnect, errors, connection loss, zero VPN traffic, and both compact window sizes. Supply an existing Chromium through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if needed. Go tests cover real pinned HTTPS grants, UDP activation and packet exchange, renewal, revocation, and shutdown/cancellation behavior. See the [MorphWeft specification](../protocol/morphweft/SPEC.md) for wire details and the raw packet adapter boundary.
 
 Fonts and icons are bundled locally: Inter (SIL Open Font License) and Lucide (ISC).

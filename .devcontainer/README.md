@@ -30,7 +30,7 @@ In VS Code's **Ports** view, open the forwarded **6080** port. If you have not c
 
 The password is the development default configured in `devcontainer.json`; changing it requires rebuilding. Keep forwarded desktop ports private. No host display sockets, host X11 permissions, or privileged container mode are needed. GTK uses the feature's X11 display with software rendering, and the container has 1 GB of shared memory for WebKit/Chromium.
 
-Both apps run in the same container, so the default `127.0.0.1:8443` connection string works there. Port **8443** is also forwarded for a client running on the host. If VS Code assigns a different local port because 8443 is occupied, a host client needs an advertised endpoint matching that local port. Forwarding does not turn the server's authenticated control API into a webpage.
+Both apps run in the same container, so the default `127.0.0.1:8443` connection string works there. Port **8443** is also forwarded for a client running on the host. If VS Code assigns a different local port because 8443 is occupied, a host client needs an advertised endpoint matching that local port. Forwarding does not turn the server's authenticated control API into a webpage. VS Code forwards TCP ports, so its forwarded 8443 port carries HTTPS control only. MorphWeft also needs UDP reachability: use the native app inside this same container, or configure a separate UDP port publication and matching `--udp-listen` / `--udp-advertise` for a host-side client. No automatic host UDP publication is enabled.
 
 ## Browser preview and checks
 

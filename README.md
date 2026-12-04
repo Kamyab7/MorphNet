@@ -2,7 +2,7 @@
 
 A small desktop control client and headless server with a shared internal Go interface for custom VPN protocols.
 
-**This version establishes an authenticated server connection only. No VPN protocol is included, no device traffic is routed, and the client reports zero VPN traffic.**
+**MorphWeft v1 now provides an experimental encrypted UDP transport for raw IPv4/IPv6 packets. OS TUN integration, routing, DNS, and privilege handling are not implemented, so this is not yet a full-device VPN. Independent security review is still required.**
 
 ## Project structure
 
@@ -11,7 +11,7 @@ cmd/
   server/main.go          Headless server entry point
   client/main.go          Desktop client entry point
 internal/
-  protocol/               Protocol interfaces and registry
+  protocol/               Protocol interfaces, registry, and morphweft/ transport
   connection/             Connection-string encoding and validation
   control/                HTTPS server, client, identity, and sessions
   desktop/
@@ -28,13 +28,13 @@ Keep `cmd/` entry points focused on starting an application. Shared implementati
 
 With [Go Task](https://taskfile.dev/) installed, `task run` starts the server, `task run:client` starts the desktop app, and `task build` builds both executables under `bin/`. Use `task build:server` or `task build:client` to build one application. Desktop tasks install frontend dependencies; `task test` and `task vet` prepare embedded assets before checking all Go packages.
 
-| Task | Purpose |
-| --- | --- |
-| `task test:server` | Test the server and shared logic without frontend or GTK/WebKit dependencies |
-| `task test:race` | Run all Go tests with race detection |
-| `task test:frontend` | Run the Playwright browser suite |
-| `task check` | Run vet, race tests, and browser tests |
-| `task frontend:dev` | Start the browser UI preview |
+| Task                 | Purpose                                                                      |
+| -------------------- | ---------------------------------------------------------------------------- |
+| `task test:server`   | Test the server and shared logic without frontend or GTK/WebKit dependencies |
+| `task test:race`     | Run all Go tests with race detection                                         |
+| `task test:frontend` | Run the Playwright browser suite                                             |
+| `task check`         | Run vet, race tests, and browser tests                                       |
+| `task frontend:dev`  | Start the browser UI preview                                                 |
 
 Before the first browser test, run `npx playwright install chromium` inside `internal/desktop/frontend` after installing frontend dependencies. Pass test flags after `--`, for example `task test:server -- -race` or `task test:frontend -- --headed`.
 
@@ -50,7 +50,7 @@ Requires Go 1.26.8+. From the repository root:
 go run ./cmd/server
 ```
 
-The server immediately listens on `127.0.0.1:8443` and prints a `morphnet://v1/…` connection string to stdout. Startup information and errors go to stderr. Press Ctrl+C to shut down gracefully.
+The server immediately listens on `127.0.0.1:8443` over HTTPS and starts MorphWeft UDP on the same host/port. It prints a `morphnet://v1/…` connection string to stdout. Startup information and errors go to stderr. Press Ctrl+C to shut down gracefully.
 
 For a public Linux VPS:
 
@@ -58,9 +58,9 @@ For a public Linux VPS:
 go run ./cmd/server --listen :8443 --advertise vpn.example.com:8443
 ```
 
-Replace `vpn.example.com` with your VPS hostname or public IP, and allow inbound **TCP 8443** in the VPS firewall and hosting provider's security rules. The advertised address must be reachable from the client. Binding a wildcard address requires `--advertise`; there is no external IP lookup, NAT traversal, or automatic firewall modification.
+Replace `vpn.example.com` with your VPS hostname or public IP, and allow inbound **TCP and UDP 8443** in the VPS firewall and hosting provider's security rules. The advertised address must be reachable from the client. Binding a wildcard address requires `--advertise`; there is no external IP lookup, NAT traversal, or automatic firewall modification.
 
-Build a standalone server with `go build -o bin/morphnet-server ./cmd/server`. No administrator access, TUN device, certificate authority, or external service is needed for the control connection.
+Build a standalone server with `go build -o bin/morphnet-server ./cmd/server`. No administrator access, TUN device, certificate authority, or external service is needed for the control connection or raw UDP transport. Use `--udp-listen` / `--udp-advertise` if the UDP endpoint differs from HTTPS. A TCP-only proxy or port forward cannot carry MorphWeft data.
 
 ### Server identity and connection strings
 
@@ -80,9 +80,9 @@ npm ci
 npm run desktop:dev
 ```
 
-Paste the server's full connection string into the input and click the power button. The app shows **Connected to server** and **No VPN protocol configured**. The imported endpoint appears below the input. Click again to disconnect. Closing the app also deletes its session when reachable.
+Paste the server's full connection string into the input and click the power button. The app separately shows **Connected to server** and **Raw transport ready · No device routing** after UDP activation. UDP activation failure or loss is reported independently while a healthy control connection remains available. The imported endpoint appears below the input. Click again to disconnect. Closing the app closes the raw transport and deletes its control session when reachable. Device traffic is not routed; upload/download stay zero until a packet adapter supplies traffic.
 
-The client refreshes its session every 10 seconds. An unsuccessful refresh clears connected state. Inactive sessions expire after 60 seconds; expiry is enforced on access and pruned periodically. Restarting the server clears all sessions. Imported credentials remain in process memory only and are not saved to local storage or a config file.
+The client refreshes its session every 10 seconds. An unsuccessful refresh clears connected state. Inactive sessions expire after 60 seconds; expiry is enforced on access and pruned periodically. Deleting or expiring a control session also revokes its tunnel grants. Restarting the server clears all sessions and generates fresh traffic keys on subsequent grants. Imported credentials remain in process memory only and are not saved to local storage or a config file.
 
 Browser preview (`npm run dev`) renders the compact UI but explicitly requires the desktop app for networking. The server does not expose a UI.
 
@@ -121,7 +121,9 @@ if err := registry.Register(myprotocol.Factory{}); err != nil {
 }
 ```
 
-The server advertises registered IDs; the desktop service identifies those registered on both sides. **Registration is discovery, not activation.** The current control session never automatically invokes a custom protocol or reports an active VPN. When adding an actual protocol, the integrating application must supply its JSON configuration, call the factory's `NewServer().Start(...)` / `NewClient().Connect(...)`, own their contexts and sessions, and wire that lifecycle to the control client. No generic protocol-configuration exchange or VPN activation endpoint is shipped yet. The test-only fake in `internal/protocol/protocol_test.go` demonstrates the interface without shipping a built-in tunnel.
+The server and desktop register `morphweft-v1` by default. The server starts its UDP session and attaches it with `control.Server.AttachProtocol`; the desktop selects a mutually registered protocol, obtains its private JSON configuration over pinned HTTPS, and calls its client `Connect`. A running server session can implement `protocol.Provisioner` to issue and revoke configurations. Monitored sessions report data-plane failure separately from the control connection, and renewal interfaces carry fresh grants and server soft-limit hints.
+
+The [MorphWeft specification and raw packet APIs](internal/protocol/morphweft/SPEC.md) document diagonal weaving, authenticated records, source validation, replay protection, resource limits, activation, renewal, and measured overhead. Implementations expose `morphweft.PacketSession` / `PacketServer` to exchange raw IP packets; the applications currently do not connect these to an OS adapter. `vpnAvailable` therefore remains false. Do not equate transport readiness with device protection. Your fork can replace MorphWeft by registering another implementation on both sides; no external library distribution or runtime plugin loader is required.
 
 The `internal/connection` package provides strict `Encode`, `Parse`, and `Profile.Validate` APIs. Profile formatting redacts credentials; explicitly encoding or serializing credentials is reserved for intentional sharing. There is one Go module at the repository root. This project is intended to be forked and customized; implementation packages are under `internal/`, rather than published as a library.
 
@@ -129,14 +131,15 @@ The `internal/connection` package provides strict `Encode`, `Parse`, and `Profil
 
 Every endpoint requires `Authorization: Bearer <token>` over pinned HTTPS. Responses are JSON with `Cache-Control: no-store`; successful DELETE returns no content.
 
-| Method | Path | Behavior |
-| --- | --- | --- |
-| GET | `/v1/info` | Server ID/name, registered protocol IDs, and `vpnAvailable: false` |
-| POST | `/v1/sessions` | Empty body; creates a random control session and returns server info, expiry, and zero traffic counters |
-| GET | `/v1/sessions/{id}` | Refreshes an unexpired session for another 60 seconds |
-| DELETE | `/v1/sessions/{id}` | Removes a session |
+| Method | Path                        | Behavior                                                                                                |
+| ------ | --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| GET    | `/v1/info`                  | Server ID/name, registered protocol IDs, and `vpnAvailable: false`                                      |
+| POST   | `/v1/sessions`              | Empty body; creates a random control session and returns server info, expiry, and zero traffic counters |
+| GET    | `/v1/sessions/{id}`         | Refreshes an unexpired session and includes optional `renewProtocols` hints                             |
+| POST   | `/v1/sessions/{id}/tunnels` | `{"protocol":"morphweft-v1"}`; returns a private, in-memory UDP grant                                   |
+| DELETE | `/v1/sessions/{id}`         | Removes a session                                                                                       |
 
-Responses use 401 for failed authentication, 404 for missing/expired sessions, 400 for invalid POST bodies, and 503 when the 1,024-session limit is reached. The Go client treats deletion of an already missing session as successful. Control requests have timeouts and bounded response sizes; credentials are not included in error messages.
+Responses use 401 for failed authentication, 404 for missing/expired sessions, 400 for invalid POST bodies, and 503 when the 1,024-session limit is reached or a tunnel protocol cannot be provisioned. The Go client treats deletion of an already missing session as successful. Control requests have timeouts and bounded response sizes; credentials are not included in error messages.
 
 ## Validation
 
@@ -166,4 +169,4 @@ npx playwright install chromium
 npm test
 ```
 
-Tests cover parsing and redaction, pinned TLS and token failures, identity persistence/concurrent creation, session expiry and limits, cancellation/shutdown, protocol registry/lifecycle behavior, desktop status transitions, browser-only restrictions, keyboard access, and compact layouts. Go backend tests use real HTTPS connections; browser tests use a mock Wails binding to exercise UI states.
+Tests cover parsing and redaction, pinned TLS and token failures, identity persistence/concurrent creation, session expiry and limits, cancellation/shutdown, protocol registry/lifecycle behavior, desktop status transitions, browser-only restrictions, keyboard access, and compact layouts. Go backend tests use real pinned HTTPS and UDP connections, with a fault-injection relay for loss, duplication, and reordering; browser tests use a mock Wails binding to exercise UI states. The MorphWeft specification includes fuzz and benchmark commands.
