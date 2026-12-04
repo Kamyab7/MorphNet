@@ -72,7 +72,7 @@ tasks:
   test:server:
     desc: Test the server and shared logic without desktop dependencies
     cmds:
-      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol
+      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol/...
 
   test:race:
     desc: Prepare frontend assets and run all Go tests with the race detector

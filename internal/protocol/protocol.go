@@ -81,3 +81,29 @@ func (r *Registry) IDs() []string {
 	sort.Strings(ids)
 	return ids
 }
+
+// Provisioner is optionally implemented by a running server session. Client
+// configuration is a private credential and must only be returned over the
+// authenticated control channel. Revocation must also discard pending grants.
+type Provisioner interface {
+	NewClientConfig(context.Context, string) (json.RawMessage, error)
+	RevokeClient(string) error
+}
+
+// MonitoredSession reports terminal transport failure separately from control
+// connectivity. Err is nil on normal closure; Done closes exactly once.
+type MonitoredSession interface {
+	Session
+	Done() <-chan struct{}
+	Err() error
+}
+
+// ConfigRenewingClient accepts a control-plane grant issuer before Connect.
+// The callback must honor cancellation and return a fresh, private grant.
+type ConfigRenewingClient interface {
+	SetConfigRenewer(func(context.Context) (json.RawMessage, error))
+}
+
+// RenewalRequester lets a control heartbeat convey the server's record limit.
+type RenewalRequester interface{ RequestRenewal() }
+type RenewalProvider interface{ NeedsRenewal(string) bool }
