@@ -1,50 +1,161 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-test("power button toggles on and off and resets traffic", async ({ page }) => {
-  await page.goto("/");
-  const button = page.getByRole("button", { name: "VPN connection" });
-  await expect(page.getByRole("status")).toHaveText("Off");
-  await expect(button).toHaveAttribute("aria-pressed", "false");
-  await button.click();
-  await expect(page.getByRole("status")).toHaveText("On");
-  await expect(button).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Download speed")).toHaveText("42.6Mbps");
-  await expect(page.getByLabel("Upload speed")).toHaveText("12.8Mbps");
-  await button.click();
-  await expect(page.getByRole("status")).toHaveText("Off");
-  await expect(page.getByLabel("Download speed")).toHaveText("0.00Mbps");
-  await expect(page.getByLabel("Upload speed")).toHaveText("0.00Mbps");
-});
+async function mockNative(page: Page) {
+  await page.addInitScript(() => {
+    const off = {
+      phase: "disconnected",
+      endpoint: "",
+      serverName: "",
+      message: "",
+      protocols: [],
+      traffic: { uploadedBytes: 0, downloadedBytes: 0 },
+    };
+    let state = { ...off };
+    let generation = 0;
+    const app = window as unknown as {
+      wails: {
+        Call: {
+          ByName: (name: string, ...args: string[]) => Promise<typeof off>;
+        };
+      };
+      loseConnection: () => void;
+    };
+    app.loseConnection = () => {
+      state = {
+        ...off,
+        phase: "error",
+        message: "cannot reach the control server",
+      };
+    };
+    app.wails = {
+      Call: {
+        ByName: async (name, ...args) => {
+          if (
+            !name.startsWith(
+              "github.com/Kamyab7/MorphNet/desktop/backend.Service.",
+            )
+          )
+            throw new Error("Wrong binding name");
+          if (name.endsWith(".Status")) return { ...state };
+          if (name.endsWith(".Disconnect")) {
+            generation++;
+            state = { ...off };
+            return state;
+          }
+          if (name.endsWith(".Connect")) {
+            const attempt = ++generation;
+            state = { ...off, phase: "connecting" };
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            if (attempt !== generation) return { ...state };
+            state =
+              args[0] === "morphnet://invalid"
+                ? {
+                    ...off,
+                    phase: "error",
+                    message: "invalid connection string or unsupported version",
+                  }
+                : {
+                    ...off,
+                    phase: "connected",
+                    endpoint: "vpn.example.com:8443",
+                    serverName: "My server",
+                    message: "No VPN protocol configured",
+                  };
+            return { ...state };
+          }
+          throw new Error("Unknown binding");
+        },
+      },
+    };
+  });
+}
 
-test("location selection resets the demo connection and keyboard toggling works", async ({
+test("browser preview requires the desktop instead of simulating a connection", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.keyboard.press("Tab");
-  const button = page.getByRole("button", { name: "VPN connection" });
-  await expect(button).toBeFocused();
-  await page.keyboard.press("Space");
-  await expect(page.getByRole("status")).toHaveText("On");
-  await page
-    .getByLabel("Location", { exact: true })
-    .selectOption("Tokyo, Japan");
-  await expect(page.getByLabel("Location", { exact: true })).toHaveValue(
-    "Tokyo, Japan",
+  await expect(page.getByText("Browser preview")).toBeVisible();
+  await expect(
+    page.getByText("Open the desktop app to connect."),
+  ).toBeVisible();
+  await page.getByLabel("Connection string").fill("morphnet://test");
+  await expect(
+    page.getByRole("button", { name: "Connect to server" }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("Download speed")).toHaveText("0.00Mbps");
+});
+
+test("native import, connection and disconnect preserve zero VPN traffic", async ({
+  page,
+}) => {
+  await mockNative(page);
+  await page.goto("/");
+  await page.getByLabel("Connection string").fill("morphnet://test");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Connecting…");
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+  await expect(page.getByText("No VPN protocol configured")).toBeVisible();
+  await expect(page.getByText("vpn.example.com:8443")).toBeVisible();
+  await expect(page.getByLabel("Download speed")).toHaveText("0.00Mbps");
+  await expect(page.getByLabel("Upload speed")).toHaveText("0.00Mbps");
+  await page.getByRole("button", { name: "Disconnect from server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Disconnected");
+  await expect(page.getByLabel("Connection string")).toBeEnabled();
+  await page.reload();
+  await expect(page.getByLabel("Connection string")).toHaveValue("");
+});
+
+test("bad strings show a safe error and can be retried", async ({ page }) => {
+  await mockNative(page);
+  await page.goto("/");
+  await page.getByLabel("Connection string").fill("morphnet://invalid");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "invalid connection string",
   );
-  await expect(page.getByRole("status")).toHaveText("Off");
+  await page.getByLabel("Connection string").fill("morphnet://test");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+});
+
+test("pending connection is cancellable and lost server sessions clear connected state", async ({
+  page,
+}) => {
+  await mockNative(page);
+  await page.goto("/");
+  await page.getByLabel("Connection string").fill("morphnet://test");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await page.getByRole("button", { name: "Disconnect from server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Disconnected");
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("status")).toHaveText("Disconnected");
+  await page.getByRole("button", { name: "Connect to server" }).click();
+  await expect(page.getByRole("status")).toHaveText("Connected to server");
+  await page.evaluate(() =>
+    (window as unknown as { loseConnection: () => void }).loseConnection(),
+  );
+  await expect(page.getByRole("status")).toHaveText("Connection error");
+  await expect(page.getByRole("alert")).toContainText("cannot reach");
 });
 
 for (const size of [
-  { width: 360, height: 460 },
-  { width: 320, height: 420 },
+  { width: 360, height: 500 },
+  { width: 320, height: 480 },
 ]) {
-  test(`compact layout fits ${size.width} × ${size.height}`, async ({
+  test(`compact layout and keyboard access at ${size.width} × ${size.height}`, async ({
     page,
   }) => {
+    await mockNative(page);
     await page.setViewportSize(size);
     await page.emulateMedia({ reducedMotion: "reduce" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
+    await page.getByLabel("Connection string").fill("morphnet://test");
+    await page.getByRole("button", { name: "Connect to server" }).focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("status")).toHaveText("Connected to server");
     expect(
       await page.evaluate(
         () =>
@@ -53,7 +164,8 @@ for (const size of [
       ),
     ).toBe(true);
     await expect(
-      page.getByText("UI demo · No VPN protection"),
+      page.getByText("No VPN protocol active · No traffic protection"),
     ).toBeInViewport();
+    expect(errors).toEqual([]);
   });
 }

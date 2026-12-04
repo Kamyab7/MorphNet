@@ -12,3 +12,7 @@ require (
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
 )
+
+require github.com/Kamyab7/MorphNet v0.0.0
+
+replace github.com/Kamyab7/MorphNet => ..

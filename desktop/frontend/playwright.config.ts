@@ -4,7 +4,7 @@ export default defineConfig({
   fullyParallel: true,
   use: {
     baseURL: "http://127.0.0.1:5173",
-    viewport: { width: 360, height: 460 },
+    viewport: { width: 360, height: 500 },
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
     },
