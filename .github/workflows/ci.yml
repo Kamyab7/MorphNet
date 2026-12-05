@@ -48,7 +48,9 @@ jobs:
           go vet ./...
           go test -race -timeout 5m ./...
       - name: Test installer and rollback
-        run: scripts/test-install-server.sh
+        run: |
+          scripts/test-install-server.sh
+          scripts/test-install-client.sh
       - name: Test browser UI
         working-directory: internal/desktop/frontend
         run: |
