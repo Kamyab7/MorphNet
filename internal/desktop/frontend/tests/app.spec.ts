@@ -298,13 +298,14 @@ for (const size of [{ width: 360, height: 500 }, { width: 320, height: 480 }]) {
     await saveConfig(page, "Amsterdam", true);
     await expect(page.getByLabel("Config", { exact: true })).toContainText("🇳🇱 Amsterdam");
     await saveConfig(page, "Frankfurt");
-    await expect(page.getByLabel("Config", { exact: true })).toHaveValue("2");
+    await expect(page.getByLabel("Config", { exact: true })).toContainText("Frankfurt");
     await page.reload();
-    await expect(page.getByLabel("Config", { exact: true })).toHaveValue("2");
+    await expect(page.getByLabel("Config", { exact: true })).toContainText("Frankfurt");
     await page.getByRole("button", { name: "Connect to server" }).click();
     await expect(page.getByRole("status")).toHaveText("Connected to server");
     await expect(page.getByText("frankfurt.example.com:8443")).toBeVisible();
-    await page.getByLabel("Config", { exact: true }).selectOption("1");
+    await page.getByRole("combobox", { name: "Config", exact: true }).click();
+    await page.getByRole("option", { name: "🇳🇱 Amsterdam", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Connected to server");
     await expect(page.getByText("amsterdam.example.com:8443")).toBeVisible();
     await expect(page.getByRole("button", { name: "Remove config" })).toBeDisabled();
@@ -312,7 +313,7 @@ for (const size of [{ width: 360, height: 500 }, { width: 320, height: 480 }]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
     await page.getByRole("button", { name: "Disconnect from server" }).click();
     await page.getByRole("button", { name: "Remove config" }).click();
-    await expect(page.getByLabel("Config", { exact: true })).toHaveValue("2");
+    await expect(page.getByLabel("Config", { exact: true })).toContainText("Frankfurt");
     await page.getByRole("button", { name: "Remove config" }).click();
     await expect(page.getByLabel("Connection string", { exact: true })).toHaveValue("");
     await page.reload();
@@ -352,5 +353,57 @@ test("saving closes the dialog before detecting location and persists the return
   await page.reload();
   await expect(page.getByLabel("Config", { exact: true })).toContainText("🇳🇱 Delayed");
   await saveConfig(page, "Unknown");
-  await expect(page.getByLabel("Config", { exact: true }).locator("option:checked")).toHaveText("🌐 Unknown");
+  await expect(page.getByLabel("Config", { exact: true })).toHaveText("🌐 Unknown");
 });
+
+
+test("config menu supports keyboard selection, escape and outside dismissal", async ({ page }) => {
+  await mockNative(page);
+  await page.goto("/");
+  await saveConfig(page, "Amsterdam", true);
+  await saveConfig(page, "Frankfurt");
+  const picker = page.getByRole("combobox", { name: "Config", exact: true });
+  await picker.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("listbox", { name: "Saved configs" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "🇩🇪 Frankfurt", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await expect(picker).toContainText("Amsterdam");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await expect(picker).toBeFocused();
+  await picker.press("Space");
+  await picker.press("End");
+  await picker.press("Escape");
+  await expect(picker).toContainText("Amsterdam");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await picker.click();
+  await page.getByText("MorphNet", { exact: false }).click();
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await picker.focus();
+  await picker.press("f");
+  await picker.press("Enter");
+  await expect(picker).toContainText("Frankfurt");
+  await picker.click();
+  await picker.press("Tab");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+});
+
+for (const size of [{ width: 360, height: 500 }, { width: 320, height: 480 }]) {
+  test(`open config menu stays within the window at ${size.width}`, async ({ page }) => {
+    await mockNative(page);
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await saveConfig(page, "Amsterdam", true);
+    await saveConfig(page, "Frankfurt");
+    await page.getByRole("combobox", { name: "Config", exact: true }).click();
+    const menu = page.getByRole("listbox", { name: "Saved configs" });
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    await expect(menu).toHaveCSS("background-color", "rgb(11, 19, 35)");
+  });
+}

@@ -25,14 +25,14 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 280px; }
-button, input, select { font: inherit; }
-button, input, select { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, input:focus-visible, select:focus-visible {
+button, input { font: inherit; }
+button, input { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 button { cursor: pointer; }
-button:disabled, select:disabled { opacity: 0.4; cursor: default; }
+button:disabled { opacity: 0.4; cursor: default; }
 .vpn-app {
   max-width: 400px;
   min-height: 100vh;
@@ -83,7 +83,7 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 }
 .power-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
 .power-button:active:not(:disabled) { transform: translateY(1px); }
-.power-button:disabled, select:disabled { opacity: 0.5; }
+.power-button:disabled { opacity: 0.5; }
 .power-button.on { background: var(--success); color: #08261e; border-color: var(--success); box-shadow: 0 0 26px #45e6af30; }
 .power-button.on:hover { background: #75f0c6; color: #08261e; }
 [data-routing="active"] .power-orbit { border-color: #45e6af66; box-shadow: 0 0 0 6px #45e6af08; }
@@ -111,11 +111,10 @@ button:disabled, select:disabled { opacity: 0.4; cursor: default; }
 .config-count { margin-left: 6px; color: var(--muted); font-size: 9px; font-weight: 400; white-space: nowrap; }
 .config-actions { display: flex; align-items: center; gap: 3px; }
 .config-actions .icon-button { width: 26px; height: 26px; border-color: transparent; background: transparent; border-radius: 6px; }
-input, select { width: 100%; height: 42px; border: 1px solid var(--border); border-radius: 7px; background: var(--input); color: var(--text); font-size: 12px; padding: 0 10px; }
-select { cursor: pointer; text-overflow: ellipsis; }
+input, .config-picker { width: 100%; height: 42px; border: 1px solid var(--border); border-radius: 7px; background: var(--input); color: var(--text); font-size: 12px; padding: 0 10px; }
 input::placeholder { color: #7f94b1; }
 input:disabled { color: var(--muted); }
-input:hover:not(:disabled), select:hover:not(:disabled) { border-color: #42deff66; }
+input:hover:not(:disabled), .config-picker:hover:not(:disabled) { border-color: #42deff66; }
 .config-row { display: flex; gap: 6px; }
 .config-row > input { min-width: 0; flex: 1; }
 .icon-button { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 42px; border: 1px solid var(--border); border-radius: 7px; background: #192944; color: #c6d6ee; }
@@ -160,3 +159,43 @@ dialog label { display: flex; justify-content: space-between; align-items: basel
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.config-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+.config-picker[aria-expanded="true"] { border-color: var(--accent); }
+.config-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-picker > svg { flex-shrink: 0; color: var(--muted); transition: transform 0.15s; }
+.config-picker > svg.expanded { transform: rotate(180deg); color: var(--accent); }
+.config-menu {
+  position: fixed;
+  z-index: 1000;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--input);
+  color: var(--text);
+  box-shadow: 0 12px 32px #0008, 0 0 0 1px #42deff0a;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) var(--input);
+}
+.config-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 9px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.config-option[aria-selected="true"] { color: var(--accent); }
+.config-option.highlighted { background: #192944; }
+.config-option > svg { flex-shrink: 0; color: var(--accent); }

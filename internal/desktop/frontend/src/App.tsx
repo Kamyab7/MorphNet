@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X, Network, ShieldCheck, ShieldOff } from "lucide-react";
-import { flag } from "./locations";
+import ConfigPicker from "./ConfigPicker";
 import {
   call,
   configCall,
@@ -215,12 +215,8 @@ export default function App() {
               <button type="button" className="icon-button remove-button" aria-label="Remove config" title={active ? "Disconnect to remove this config" : "Remove config"} disabled={active || busy} onClick={() => void deleteConfig()}><Trash2 size={14} /></button>
             </div>
           </div>
-          <select id="saved-config" aria-label="Config" value={configs.selected} disabled={busy}
-            onChange={event => void switchConfig(event.target.value)}>
-            {configs.profiles.map(profile => <option key={profile.id} value={profile.id}>
-              {flag(profile.country)} {profile.name}
-            </option>)}
-          </select>
+          <ConfigPicker profiles={configs.profiles} value={configs.selected} disabled={busy}
+            onChange={id => void switchConfig(id)} />
         </> : <>
           <div className="config-heading"><label htmlFor="connection-string">Connection string</label><span className="config-count">Add your server</span></div>
           <div className="config-row">
