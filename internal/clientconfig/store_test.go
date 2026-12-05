@@ -20,7 +20,7 @@ func invitation(t *testing.T, endpoint string) string {
 }
 
 func TestPersistenceSelectionAndRemoval(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigs(t)
 	s := &Store{}
 	empty, err := s.List()
 	if err != nil || len(empty.Profiles) != 0 || empty.Selected != "" {
@@ -67,14 +67,14 @@ func TestPersistenceSelectionAndRemoval(t *testing.T) {
 	}{{"", 0700}, {"configs.json", 0600}} {
 		path, _ := configPath()
 		info, err := os.Stat(filepath.Join(filepath.Dir(path), target.path))
-		if err != nil || info.Mode().Perm() != target.mode {
+		if err != nil || !configPermissionsOK(info, target.mode) {
 			t.Fatal("unexpected storage permissions", err)
 		}
 	}
 }
 
 func TestInvalidWritesPreserveConfigs(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigs(t)
 	s := &Store{}
 	valid := invitation(t, "vpn.example.com:8443")
 	if _, err := s.Save("VPN", "", valid); err != nil {

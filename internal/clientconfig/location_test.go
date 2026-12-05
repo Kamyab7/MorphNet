@@ -94,7 +94,7 @@ func TestLookupFailures(t *testing.T) {
 }
 
 func TestDetectionHappensAfterSave(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigs(t)
 	s := &Store{}
 	calls := 0
 	s.Locate = func(ctx context.Context, endpoint string) string {
@@ -131,7 +131,7 @@ func TestDetectionHappensAfterSave(t *testing.T) {
 }
 
 func TestDetectionPreservesConcurrentChanges(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	isolateConfigs(t)
 	s := &Store{}
 	first, err := s.Save("One", "", invitation(t, "one.example.com:8443"))
 	if err != nil {

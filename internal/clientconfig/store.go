@@ -68,7 +68,7 @@ func write(c Collection) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if os.MkdirAll(dir, 0700) != nil || os.Chmod(dir, 0700) != nil {
+	if secureDirectory(dir) != nil {
 		return errors.New("cannot create saved config directory")
 	}
 	file, err := os.CreateTemp(dir, ".configs-*")
@@ -76,6 +76,10 @@ func write(c Collection) error {
 		return errors.New("cannot save configs")
 	}
 	defer os.Remove(file.Name())
+	if err := secureFile(file.Name()); err != nil {
+		file.Close()
+		return errors.New("cannot protect saved configs")
+	}
 	data, err := json.Marshal(c)
 	if err == nil {
 		_, err = file.Write(data)
@@ -84,7 +88,7 @@ func write(c Collection) error {
 		err = file.Sync()
 	}
 	closeErr := file.Close()
-	if err != nil || closeErr != nil || os.Rename(file.Name(), path) != nil {
+	if err != nil || closeErr != nil || replaceConfig(file.Name(), path) != nil {
 		return errors.New("cannot save configs")
 	}
 	return nil
