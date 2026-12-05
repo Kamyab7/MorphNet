@@ -4,11 +4,11 @@
 
 # MorphNet
 
-An experimental Linux VPN with a desktop client and a self-hosted server.
+An experimental VPN with Linux and Windows desktop clients and a self-hosted Linux server.
 
 ## Quick setup
 
-Supports Linux amd64 and arm64. The installers download the latest stable release.
+Linux supports amd64 and arm64. A Windows 11 x64 client installer is also available in releases that include Windows assets. Linux installers download the latest stable release.
 
 ### Server
 
@@ -21,7 +21,7 @@ curl -fsSL https://github.com/Kamyab7/MorphNet/releases/latest/download/install-
 The installer starts the server and prints your private connection string and dashboard login.
 Open **https://YOUR_SERVER:8444** to manage devices, traffic and settings; allow inbound **TCP 8444**.
 
-### Client
+### Linux client
 
 Run on your desktop: Ubuntu 24.04+ or Debian 13+, with systemd-resolved running in stub mode.
 
@@ -31,11 +31,16 @@ curl -fsSL https://github.com/Kamyab7/MorphNet/releases/latest/download/install-
 
 Open **MorphNet** from your app menu, or run `morphnet` without sudo. Paste the server's connection string to connect.
 
+### Windows client
+
+Download the Windows x64 setup executable from [GitHub Releases](https://github.com/Kamyab7/MorphNet/releases), launch it from your normal account, and approve installation of the helper service. See the [Windows client guide](docs/windows-client.md) for setup and native validation status.
+
 ## Documentation
 
 - [Server dashboard and administrator login](docs/server-dashboard.md)
 - [Server setup and Linux routing](docs/linux-routing.md)
-- [Client installation and upgrades](docs/release-desktop.md)
+- [Windows client installation, development and validation](docs/windows-client.md)
+- [Linux client installation and upgrades](docs/release-desktop.md)
 - [Development setup](.devcontainer/README.md)
 - [Desktop development](internal/desktop/README.md)
 - [MorphWeft protocol](internal/protocol/morphweft/SPEC.md)

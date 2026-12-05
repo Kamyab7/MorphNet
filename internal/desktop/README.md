@@ -8,7 +8,7 @@ The compact window is 360 × 500, with a 320 × 480 minimum. Shared protocol int
 
 The [development container](../../.devcontainer/README.md) installs these dependencies and provides a native desktop on forwarded port 6080. Inside it, use `task run:client` and open that port to see the window.
 
-Requires Go 1.26.8+, Node.js 22.12+, npm, and native platform dependencies. Linux is the supported/tested platform.
+Requires Go 1.26.8+, Node.js 22.12+, npm, and native platform dependencies. Linux and Windows 11 x64 have routing adapters. See the [Windows client guide](../../docs/windows-client.md) for Windows installation, packaging and the required native validation gate.
 
 On Ubuntu 24.04+ / Debian 13+, install these once:
 
@@ -36,9 +36,9 @@ Paste the connection string and click the power button. To keep it for later, cl
 
 Automatic location detection resolves the server address (preferring IPv4, like the connection client) and looks up its public IP using the HTTPS [country.is API](https://country.is/). Only the server IP is sent; connection credentials are never sent. Private/local IPs skip the lookup. Detection is approximate and has a four-second total deadline. If DNS, internet access, or geolocation is unavailable, the config still saves with a globe icon. Existing saved configs keep their current flags; reimport the same connection string to detect its location again.
 
-Saved connection strings are masked in the UI and stored, unencrypted, in `morphnet/configs.json` under the OS user config directory (`$XDG_CONFIG_HOME` or `~/.config` on Linux). The directory is owner-only (0700), the file is owner-readable/writable (0600), and writes replace it atomically. Unsaved connection strings remain in memory only.
+Saved connection strings are masked in the UI and stored, unencrypted, in `morphnet/configs.json` under the OS user config directory (`$XDG_CONFIG_HOME` or `~/.config` on Linux). On Windows the location is `%APPDATA%\morphnet\configs.json` with a DACL restricted to the user and SYSTEM. On Linux the directory is owner-only (0700) and the file owner-readable/writable (0600). Writes use platform-specific file replacement. Unsaved connection strings remain in memory only.
 
-The status separately reports server connectivity and MorphWeft raw UDP readiness. A connected server or ready raw transport is **not an active device VPN**: Linux TUN, routing, DNS, and privilege handling require the helper installation below and a remote server started with OS routing enabled. Download/upload show real payload rates when device routing is active. Click again to disconnect; closing the app cleans up the data transport and control session.
+The status separately reports server connectivity and MorphWeft raw UDP readiness. A connected server or ready raw transport is **not an active device VPN**: TUN, routing, DNS, and privilege handling require the platform helper installation and a remote server started with OS routing enabled. Download/upload show real payload rates when device routing is active. Click again to disconnect; closing the app cleans up the data transport and control session.
 
 For remote Linux servers, use `go run ./cmd/server --listen :8443 --advertise YOUR_PUBLIC_IP:8443`, and allow inbound TCP and UDP 8443. See the [root guide](../../README.md) for identity storage, API endpoints, and implementing a protocol in your fork.
 

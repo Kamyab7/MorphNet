@@ -2,7 +2,7 @@
 
 MorphWeft is an experimental raw IPv4/IPv6 packet transport over UDP. It interleaves packet fragments diagonally before AES-256-GCM encryption. The custom byte transformation defines the format; security depends on the cryptographic construction and private grants, not on keeping the format secret. This implementation has not received an independent security review and makes no claim of being unprecedented, undetectable, or production-ready.
 
-The separate Linux adapter supplies TUN, IPv4 internet routing, per-link DNS, scoped forwarding/NAT and an authenticated privilege helper; see [Linux routing](../../../docs/linux-routing.md). IPv6 internet is blocked in that mode. A successful UDP activation alone means **raw transport ready**. The desktop reports OS routing independently.
+The Linux adapter supplies TUN, IPv4 internet routing, per-link DNS, scoped forwarding/NAT and an authenticated privilege helper; see [Linux routing](../../../docs/linux-routing.md). IPv6 internet is blocked in that mode. A successful UDP activation alone means **raw transport ready**. The desktop reports OS routing independently. The [Windows adapter](../../../docs/windows-client.md) uses Wintun and the same packet/session boundary without changing the protocol.
 
 ## Bootstrap and adapter boundary
 
