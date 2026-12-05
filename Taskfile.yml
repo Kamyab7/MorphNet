@@ -26,9 +26,10 @@ tasks:
       - scripts/test-helper-capabilities.sh
 
   test:installer:
-    desc: Check server installer and rollback with isolated fixtures
+    desc: Check server/client installers and rollback with isolated fixtures
     cmds:
       - scripts/test-install-server.sh
+      - scripts/test-install-client.sh
 
   test:routing:
     desc: Test Linux routing in isolated user/mount/network namespaces
