@@ -19,7 +19,9 @@ CGO_ENABLED=0 go build -trimpath -o "$scratch/desktop/morphnet-helper" ./cmd/hel
 CGO_ENABLED=1 go build -trimpath -o "$scratch/desktop/morphnet" ./cmd/client
 cp deploy/morphnet-server.service LICENSE "$scratch/server/"
 cp deploy/morphnet-helper.service LICENSE "$scratch/desktop/"
+cp internal/desktop/assets/vpn-shield-transparent.png "$scratch/desktop/morphnet.png"
+cp deploy/morphnet.desktop "$scratch/desktop/"
 cp docs/release-desktop.md "$scratch/desktop/README.md"
 tar -czf "$output/morphnet-server_${version}_linux_${arch}.tar.gz" -C "$scratch/server" morphnet-server morphnet-server.service LICENSE
-tar -czf "$output/morphnet-desktop_${version}_linux_${arch}.tar.gz" -C "$scratch/desktop" morphnet morphnet-helper morphnet-helper.service LICENSE README.md
+tar -czf "$output/morphnet-desktop_${version}_linux_${arch}.tar.gz" -C "$scratch/desktop" morphnet morphnet-helper morphnet-helper.service morphnet.png morphnet.desktop LICENSE README.md
 printf 'Built Linux %s release archives in %s\n' "$arch" "$output"

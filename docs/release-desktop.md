@@ -29,8 +29,13 @@ sudo install -D -o root -g root -m 0755 morphnet-helper /usr/local/libexec/morph
 sudo install -o root -g root -m 0644 morphnet-helper-local.service /etc/systemd/system/morphnet-helper.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now morphnet-helper.service
-./morphnet
+sudo install -m 0755 morphnet /usr/local/bin/morphnet
+sudo install -D -m 0644 morphnet.png /usr/local/share/pixmaps/morphnet.png
+sudo install -D -m 0644 morphnet.desktop /usr/local/share/applications/morphnet.desktop
+morphnet
 ```
+
+The launcher uses the bundled shield icon and appears as **MorphNet** in your app menu.
 
 The desktop runs as your normal user. Paste the private connection string from
 your remote routing server. Only the **Device routing active · IPv6 blocked**

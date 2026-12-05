@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MorphNet
+Comment=MorphNet VPN client
+Exec=morphnet
+Icon=morphnet
+Terminal=false
+Categories=Network;
+StartupWMClass=morphnet
