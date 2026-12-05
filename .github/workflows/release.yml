@@ -52,7 +52,11 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           flags=()
+          notes=()
+          if [[ -f ".github/release-notes/$VERSION.md" ]]; then
+            notes+=(--notes-file ".github/release-notes/$VERSION.md")
+          fi
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$VERSION" release/*.tar.gz release/*.sh release/*.exe release/SHA256SUMS \
-            --verify-tag --draft --title "MorphNet $VERSION" --generate-notes "${flags[@]}"
+            --verify-tag --draft --title "MorphNet $VERSION" --generate-notes "${notes[@]}" "${flags[@]}"
           gh release edit "$VERSION" --draft=false
