@@ -22,6 +22,8 @@ func Run() error {
 	app := application.New(application.Options{
 		Name:        "MorphNet",
 		Description: "MorphNet control client",
+		Icon:        appIcon,
+		Linux:       application.LinuxOptions{ApplicationID: "com.morphnet.desktop", ProgramName: "morphnet"},
 		Services:    []application.Service{application.NewService(service)},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
@@ -29,8 +31,9 @@ func Run() error {
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "MorphNet",
 		Width: 360, Height: 500, MinWidth: 320, MinHeight: 480,
-		BackgroundColour: application.NewRGB(16, 20, 23),
+		BackgroundColour: application.NewRGB(8, 13, 25),
 		URL:              "/",
+		Linux:            application.LinuxWindow{Icon: appIcon},
 	})
 	return app.Run()
 }

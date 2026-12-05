@@ -18,6 +18,7 @@ CLIENT=/usr/local/bin/morphnet
 HELPER=/usr/local/libexec/morphnet-helper
 UNIT=/etc/systemd/system/morphnet-helper.service
 LAUNCHER=/usr/local/share/applications/morphnet.desktop
+ICON=/usr/local/share/pixmaps/morphnet.png
 SOCKET=/run/morphnet/helper.sock
 MARKER='# Managed by MorphNet client installer.'
 
@@ -81,7 +82,7 @@ check_platform() {
 }
 check_existing_installation() {
   local file
-  for file in "$CLIENT" "$HELPER" "$UNIT" "$LAUNCHER"; do
+  for file in "$CLIENT" "$HELPER" "$UNIT" "$LAUNCHER" "$ICON"; do
     [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || { die "unexpected file type at $file"; return 1; }
   done
   if [[ -e "$UNIT" ]]; then
@@ -131,6 +132,15 @@ with tarfile.open(root/asset,'r:gz') as package:
         if len(members)!=1 or not members[0].isfile():
             sys.exit('MorphNet client installer: invalid release archive member: '+name)
         (root/name).write_bytes(package.extractfile(members[0]).read())
+    # Branding is optional for older archives, but never extract links or paths.
+    icons=[m for m in package.getmembers() if m.name=='morphnet.png']
+    if icons:
+        if len(icons)!=1 or not icons[0].isfile():
+            sys.exit('MorphNet client installer: invalid release archive member: morphnet.png')
+        data=package.extractfile(icons[0]).read()
+        if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+            sys.exit('MorphNet client installer: invalid release icon')
+        (root/'morphnet.png').write_bytes(data)
 PY
   chmod 0755 "$WORK_DIR/morphnet" "$WORK_DIR/morphnet-helper"
   "$WORK_DIR/morphnet-helper" --help > "$WORK_DIR/helper-help" 2>&1
@@ -147,14 +157,16 @@ for expected in ('ExecStart=/usr/local/libexec/morphnet-helper --uid 1000',
         sys.exit('MorphNet client installer: unexpected helper service template')
     text=text.replace(expected,expected.replace('--uid 1000','--uid '+uid))
 (root/'helper.service').write_text(marker+'\n'+text)
-(root/'morphnet.desktop').write_text('''[Desktop Entry]
+icon='morphnet' if (root/'morphnet.png').is_file() else 'network-vpn'
+(root/'morphnet.desktop').write_text(f'''[Desktop Entry]
 Type=Application
 Name=MorphNet
 Comment=Connect to a MorphNet VPN server
 Exec=/usr/local/bin/morphnet
-Icon=network-vpn
+Icon={icon}
 Terminal=false
 Categories=Network;
+StartupWMClass=morphnet
 ''')
 PY
 }
@@ -171,6 +183,7 @@ rollback() {
   restore_file helper "$HELPER" || failed=1
   restore_file unit "$UNIT" || failed=1
   restore_file launcher "$LAUNCHER" || failed=1
+  restore_file icon "$ICON" || failed=1
   systemctl daemon-reload || failed=1
   if ((WAS_ENABLED)); then systemctl enable morphnet-helper.service || failed=1; fi
   if ((WAS_ACTIVE)); then systemctl start morphnet-helper.service || failed=1; fi
@@ -194,6 +207,7 @@ verify_helper() {
 apply_installation() {
   backup_file client "$CLIENT"; backup_file helper "$HELPER"
   backup_file unit "$UNIT"; backup_file launcher "$LAUNCHER"
+  backup_file icon "$ICON"
   if systemctl is-active --quiet morphnet-helper.service; then WAS_ACTIVE=1; fi
   if systemctl is-enabled --quiet morphnet-helper.service; then WAS_ENABLED=1; fi
   # Stop while the old binary/unit are still available for ExecStopPost cleanup.
@@ -212,6 +226,10 @@ morphnet-helper $HELPER 0755
 helper.service $UNIT 0644
 morphnet.desktop $LAUNCHER 0644
 FILES
+  if [[ -f "$WORK_DIR/morphnet.png" ]]; then
+    install -o root -g root -m 0644 "$WORK_DIR/morphnet.png" "$ICON.new"
+    mv -f -- "$ICON.new" "$ICON"
+  fi
   systemctl daemon-reload
   systemctl enable morphnet-helper.service
   systemctl start morphnet-helper.service
@@ -236,7 +254,7 @@ main() {
   check_platform
   if ((DRY_RUN)); then
     say "Dry run: $RELEASE_REPO@$RELEASE_VERSION for linux/$RELEASE_ARCH; authorize $CLIENT_USER (UID $CLIENT_UID)."
-    say "Would install $CLIENT, $HELPER, $UNIT and $LAUNCHER."
+    say "Would install $CLIENT, $HELPER, $UNIT and $LAUNCHER (plus $ICON when bundled)."
     return 0
   fi
   ((EUID == 0)) || { die 'run with sudo bash from your desktop account'; return 1; }
@@ -253,7 +271,7 @@ main() {
   download_client
   render_files
   local directory
-  for directory in /usr/local/bin /usr/local/libexec /usr/local/share/applications /etc/systemd/system; do
+  for directory in /usr/local/bin /usr/local/libexec /usr/local/share/applications /usr/local/share/pixmaps /etc/systemd/system; do
     [[ -d "$directory" ]] || install -d -m 0755 "$directory"
   done
   apply_installation

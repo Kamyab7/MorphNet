@@ -10,6 +10,8 @@ curl -fsSL https://github.com/Kamyab7/MorphNet/releases/latest/download/install-
 This installs runtime dependencies, verifies the downloaded desktop archive
 against the release's `SHA256SUMS`, installs `morphnet`, adds it to the app menu,
 and enables a root-owned helper service authorized only for your user ID.
+When the release includes the shield icon, the installer also installs it for
+the app-menu and taskbar launcher. Older archives use the system VPN icon.
 It uses prebuilt binaries; Go, Node, and build tools are not needed.
 Launch **MorphNet** from your app menu or run `morphnet` as your normal user.
 
@@ -71,8 +73,17 @@ sudo install -D -o root -g root -m 0755 morphnet-helper /usr/local/libexec/morph
 sudo install -o root -g root -m 0644 morphnet-helper-local.service /etc/systemd/system/morphnet-helper.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now morphnet-helper.service
-./morphnet
+sudo install -m 0755 morphnet /usr/local/bin/morphnet
+# Current archives include the shield icon and desktop launcher.
+if [ -f morphnet.png ] && [ -f morphnet.desktop ]; then
+  sudo install -D -m 0644 morphnet.png /usr/local/share/pixmaps/morphnet.png
+  sudo install -D -m 0644 morphnet.desktop /usr/local/share/applications/morphnet.desktop
+fi
+morphnet
 ```
+
+When included in the archive, the launcher uses the bundled shield icon and
+appears as **MorphNet** in your app menu.
 
 The desktop runs as your normal user. Paste the private connection string from
 your remote routing server. Only the **Device routing active · IPv6 blocked**

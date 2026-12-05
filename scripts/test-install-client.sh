@@ -3,7 +3,7 @@
 set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [[ ${1:-} != --case ]]; then
-  for name in arguments user stdin release-latest release-pinned release-arm64 checksum missing-checksum duplicate-checksum invalid-archive unavailable rejection install rerun rollback-new rollback-update rollback-incomplete readiness; do
+  for name in arguments user stdin release-latest release-pinned release-arm64 release-logo invalid-icon checksum missing-checksum duplicate-checksum invalid-archive unavailable rejection install rerun rollback-new rollback-update rollback-incomplete readiness; do
     bash "$0" --case "$name"
     printf 'PASS client installer: %s\n' "$name"
   done
@@ -17,16 +17,18 @@ CLIENT="$TEST_ROOT/bin/morphnet"
 HELPER="$TEST_ROOT/libexec/morphnet-helper"
 UNIT="$TEST_ROOT/systemd/morphnet-helper.service"
 LAUNCHER="$TEST_ROOT/applications/morphnet.desktop"
+ICON="$TEST_ROOT/pixmaps/morphnet.png"
 SOCKET="$TEST_ROOT/helper.sock"
 CLIENT_USER=$(id -un)
 CLIENT_UID=$(id -u)
 RELEASE_ARCH=amd64
-mkdir -p "$WORK_DIR" "$(dirname "$CLIENT")" "$(dirname "$HELPER")" "$(dirname "$UNIT")" "$(dirname "$LAUNCHER")"
+mkdir -p "$WORK_DIR" "$(dirname "$CLIENT")" "$(dirname "$HELPER")" "$(dirname "$UNIT")" "$(dirname "$LAUNCHER")" "$(dirname "$ICON")"
 printf 0 > "$TEST_ROOT/active"
 printf 0 > "$TEST_ROOT/enabled"
 printf 'new client\n' > "$WORK_DIR/morphnet"
 printf 'new helper\n' > "$WORK_DIR/morphnet-helper"
 cp "$REPO_ROOT/deploy/morphnet-helper.service" "$WORK_DIR/morphnet-helper.service"
+cp "$REPO_ROOT/internal/desktop/assets/vpn-shield-transparent.png" "$WORK_DIR/morphnet.png"
 render_files
 # Ownership options are asserted, then omitted for unprivileged fixture files.
 install() {
@@ -62,6 +64,7 @@ old_install() {
   printf 'old helper\n' > "$HELPER"
   cp "$WORK_DIR/helper.service" "$UNIT"
   printf 'old launcher\n' > "$LAUNCHER"
+  printf 'old icon\n' > "$ICON"
   chmod 0640 "$UNIT"
   printf 1 > "$TEST_ROOT/active"
   printf 1 > "$TEST_ROOT/enabled"
@@ -69,6 +72,7 @@ old_install() {
   cp -p "$HELPER" "$TEST_ROOT/old.helper"
   cp -p "$UNIT" "$TEST_ROOT/old.unit"
   cp -p "$LAUNCHER" "$TEST_ROOT/old.launcher"
+  cp -p "$ICON" "$TEST_ROOT/old.icon"
 }
 case "$2" in
   arguments)
@@ -92,7 +96,7 @@ case "$2" in
     bash -s -- --help < "$REPO_ROOT/scripts/install-client.sh" > "$TEST_ROOT/help"
     grep -Fq 'Usage: sudo bash install-client.sh' "$TEST_ROOT/help"
     if bash -s -- --version master < "$REPO_ROOT/scripts/install-client.sh" > "$TEST_ROOT/errors" 2>&1; then exit 1; fi;;
-  release-*|checksum|missing-checksum|duplicate-checksum|invalid-archive|unavailable)
+  release-*|checksum|missing-checksum|duplicate-checksum|invalid-archive|invalid-icon|unavailable)
     fixture_tag=v0.1.1
     if [[ "$2" == release-pinned ]]; then fixture_tag=v0.1.1-rc.1; RELEASE_VERSION=$fixture_tag; fi
     [[ "$2" != release-arm64 ]] || RELEASE_ARCH=arm64
@@ -105,7 +109,15 @@ case "$2" in
       rm "$TEST_ROOT/package/morphnet-helper"
       ln -s /etc/passwd "$TEST_ROOT/package/morphnet-helper"
     fi
-    tar -czf "$TEST_ROOT/$fixture_asset" -C "$TEST_ROOT/package" morphnet morphnet-helper morphnet-helper.service
+    package_files=(morphnet morphnet-helper morphnet-helper.service)
+    if [[ "$2" == release-logo ]]; then
+      cp "$REPO_ROOT/internal/desktop/assets/vpn-shield-transparent.png" "$TEST_ROOT/package/morphnet.png"
+      package_files+=(morphnet.png)
+    elif [[ "$2" == invalid-icon ]]; then
+      ln -s /etc/passwd "$TEST_ROOT/package/morphnet.png"
+      package_files+=(morphnet.png)
+    fi
+    tar -czf "$TEST_ROOT/$fixture_asset" -C "$TEST_ROOT/package" "${package_files[@]}"
     (cd "$TEST_ROOT"; sha256sum "$fixture_asset") > "$TEST_ROOT/SHA256SUMS"
     case "$2" in
       checksum) printf 'corrupted\n' >> "$TEST_ROOT/$fixture_asset";;
@@ -126,7 +138,7 @@ case "$2" in
       esac
     }
     TEST_CASE=$2
-    rm -f "$WORK_DIR/morphnet" "$WORK_DIR/morphnet-helper"
+    rm -f "$WORK_DIR/morphnet" "$WORK_DIR/morphnet-helper" "$WORK_DIR/morphnet.png"
     set +e
     (set -e; download_client) > "$TEST_ROOT/output" 2> "$TEST_ROOT/errors"
     status=$?
@@ -137,6 +149,14 @@ case "$2" in
         cmp "$TEST_ROOT/package/morphnet" "$WORK_DIR/morphnet"
         cmp "$TEST_ROOT/package/morphnet-helper" "$WORK_DIR/morphnet-helper"
         [[ -x "$WORK_DIR/morphnet" && -x "$WORK_DIR/morphnet-helper" ]]
+        render_files
+        if [[ "$2" == release-logo ]]; then
+          cmp "$TEST_ROOT/package/morphnet.png" "$WORK_DIR/morphnet.png"
+          grep -Fxq 'Icon=morphnet' "$WORK_DIR/morphnet.desktop"
+        else
+          [[ ! -e "$WORK_DIR/morphnet.png" ]]
+          grep -Fxq 'Icon=network-vpn' "$WORK_DIR/morphnet.desktop"
+        fi
         if [[ "$2" == release-pinned ]]; then
           [[ $(wc -l < "$TEST_ROOT/fetch.calls") == 2 ]]
         else
@@ -167,7 +187,11 @@ case "$2" in
     grep -Fxq "ExecStart=/usr/local/libexec/morphnet-helper --uid $CLIENT_UID" "$UNIT"
     grep -Fxq "ExecStopPost=/usr/local/libexec/morphnet-helper --uid $CLIENT_UID --cleanup" "$UNIT"
     [[ $(stat -c %a "$CLIENT") == 755 && $(stat -c %a "$HELPER") == 755 && $(stat -c %a "$LAUNCHER") == 644 ]]
-    grep -Fxq 'Exec=/usr/local/bin/morphnet' "$LAUNCHER";;
+    grep -Fxq 'Exec=/usr/local/bin/morphnet' "$LAUNCHER"
+    grep -Fxq 'Icon=morphnet' "$LAUNCHER"
+    grep -Fxq 'StartupWMClass=morphnet' "$LAUNCHER"
+    cmp "$WORK_DIR/morphnet.png" "$ICON"
+    [[ $(stat -c %a "$ICON") == 644 ]];;
   rollback-new|rollback-update)
     [[ "$2" != rollback-update ]] || old_install
     touch "$TEST_ROOT/fail-start"
@@ -185,14 +209,15 @@ case "$2" in
       cmp "$TEST_ROOT/old.helper" "$HELPER"
       cmp "$TEST_ROOT/old.unit" "$UNIT"
       cmp "$TEST_ROOT/old.launcher" "$LAUNCHER"
+      cmp "$TEST_ROOT/old.icon" "$ICON"
       [[ $(stat -c %a "$UNIT") == 640 && $(cat "$TEST_ROOT/active") == 1 && $(cat "$TEST_ROOT/enabled") == 1 ]]
     else
-      [[ ! -e "$CLIENT" && ! -e "$HELPER" && ! -e "$UNIT" && ! -e "$LAUNCHER" ]]
+      [[ ! -e "$CLIENT" && ! -e "$HELPER" && ! -e "$UNIT" && ! -e "$LAUNCHER" && ! -e "$ICON" ]]
       [[ $(cat "$TEST_ROOT/active") == 0 && $(cat "$TEST_ROOT/enabled") == 0 ]]
     fi;;
   rollback-incomplete)
     old_install
-    backup_file client "$CLIENT"; backup_file helper "$HELPER"; backup_file unit "$UNIT"; backup_file launcher "$LAUNCHER"
+    backup_file client "$CLIENT"; backup_file helper "$HELPER"; backup_file unit "$UNIT"; backup_file launcher "$LAUNCHER"; backup_file icon "$ICON"
     restore_file() { [[ "$1" != client ]] || return 1; cp -p "$WORK_DIR/$1.backup" "$2"; }
     APPLY_STARTED=1; WAS_ACTIVE=1; WAS_ENABLED=1
     set +e

@@ -32,7 +32,13 @@ npm --prefix internal/desktop/frontend run desktop:dev
 
 Alternatively, after installing Go Task, use `task run:client`; it installs frontend dependencies, builds the UI, and runs the client. Once the frontend is built, `go run ./cmd/client` runs the client directly.
 
-Paste the connection string and click the power button. The status separately reports server connectivity and MorphWeft raw UDP readiness. A connected server or ready raw transport is **not an active device VPN**: Linux TUN, routing, DNS, and privilege handling require the helper installation below and a remote server started with OS routing enabled. Download/upload show real payload rates when device routing is active. Click again to disconnect; closing the app cleans up the data transport and control session. The connection string is masked in the UI and kept in memory only.
+Paste the connection string and click the power button. To keep it for later, click the save icon and enter a config name. The config saves immediately, then its flag updates after automatic location detection from the server IP. Saved configs appear in a dropdown; use + to add another or the trash icon to remove the selected config while disconnected. Switching configs while connected reconnects to the selected server. The selected config is remembered across restarts without connecting automatically.
+
+Automatic location detection resolves the server address (preferring IPv4, like the connection client) and looks up its public IP using the HTTPS [country.is API](https://country.is/). Only the server IP is sent; connection credentials are never sent. Private/local IPs skip the lookup. Detection is approximate and has a four-second total deadline. If DNS, internet access, or geolocation is unavailable, the config still saves with a globe icon. Existing saved configs keep their current flags; reimport the same connection string to detect its location again.
+
+Saved connection strings are masked in the UI and stored, unencrypted, in `morphnet/configs.json` under the OS user config directory (`$XDG_CONFIG_HOME` or `~/.config` on Linux). The directory is owner-only (0700), the file is owner-readable/writable (0600), and writes replace it atomically. Unsaved connection strings remain in memory only.
+
+The status separately reports server connectivity and MorphWeft raw UDP readiness. A connected server or ready raw transport is **not an active device VPN**: Linux TUN, routing, DNS, and privilege handling require the helper installation below and a remote server started with OS routing enabled. Download/upload show real payload rates when device routing is active. Click again to disconnect; closing the app cleans up the data transport and control session.
 
 For remote Linux servers, use `go run ./cmd/server --listen :8443 --advertise YOUR_PUBLIC_IP:8443`, and allow inbound TCP and UDP 8443. See the [root guide](../../README.md) for identity storage, API endpoints, and implementing a protocol in your fork.
 
@@ -79,7 +85,9 @@ npm test
 
 The browser suite mocks the Wails binding to test import, cancel, reconnect, errors, connection loss, zero VPN traffic, and both compact window sizes. Supply an existing Chromium through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if needed. Go tests cover real pinned HTTPS grants, UDP activation and packet exchange, renewal, revocation, and shutdown/cancellation behavior. See the [MorphWeft specification](../protocol/morphweft/SPEC.md) for wire details and the raw packet adapter boundary.
 
-Fonts and icons are bundled locally: Inter (SIL Open Font License) and Lucide (ISC).
+The shared shield logo is `assets/vpn-shield-transparent.png` in this directory. The frontend and native app embed the same file; it also supplies the favicon and README artwork. Linux GTK4 uses `deploy/morphnet.desktop` and the packaged `morphnet.png` for its app-menu and taskbar icon (see the [release installation guide](../../docs/release-desktop.md)).
+
+Fonts and interface icons are bundled locally: Inter (SIL Open Font License) and Lucide (ISC).
 
 ## Linux internet routing
 
