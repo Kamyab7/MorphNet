@@ -23,11 +23,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: release-linux-*
           merge-multiple: true
           path: release
+      - name: Include standalone installers
+        run: install -m 0755 scripts/install-server.sh scripts/install-client.sh release/
       - name: Check assets and generate checksums
         working-directory: release
         env:
@@ -38,7 +43,7 @@ jobs:
               test -s "morphnet-${component}_${VERSION}_linux_${arch}.tar.gz"
             done
           done
-          sha256sum -- *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz *.sh > SHA256SUMS
       - name: Create complete draft and publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,6 +52,6 @@ jobs:
         run: |
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS \
+          gh release create "$VERSION" release/*.tar.gz release/*.sh release/SHA256SUMS \
             --verify-tag --draft --title "MorphNet $VERSION" --generate-notes "${flags[@]}"
           gh release edit "$VERSION" --draft=false

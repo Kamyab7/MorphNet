@@ -60,7 +60,8 @@ git push origin v0.1.0
 ```
 
 The [release workflow](.github/workflows/release.yml) runs the same CI checks
-before publishing a GitHub Release with generated notes, `SHA256SUMS`, and
+before publishing a GitHub Release with generated notes, `SHA256SUMS`, standalone
+`install-server.sh` / `install-client.sh` scripts, and
 these archives for each of `amd64` and `arm64`:
 
 - `morphnet-server_v0.1.0_linux_ARCH.tar.gz`: static server, systemd unit, license.
@@ -119,7 +120,7 @@ With [Go Task](https://taskfile.dev/) installed, `task run` starts the server, `
 | -------------------- | ---------------------------------------------------------------------------- |
 | `task test:server`   | Test the server and shared logic without frontend or GTK/WebKit dependencies |
 | `task test:race`     | Run all Go tests with race detection                                         |
-| `task test:installer` | Check server installer, readiness and failed-install rollback using fixtures |
+| `task test:installer` | Check server/client installers, readiness and rollback using fixtures |
 | `task test:frontend` | Run the Playwright browser suite                                             |
 | `task check`         | Run vet, race tests, and browser tests                                       |
 | `task frontend:dev`  | Start the browser UI preview                                                 |
@@ -164,6 +165,21 @@ the connection credential through systemd output redirection.
 Credentials survive restarts. To revoke all existing strings, stop the server, remove its private `identity.json`, and restart; distribute the newly printed string. This changes both the certificate and token. All clients currently share one server credential; there is no per-user provisioning in this version. Back up the private identity if the same strings must survive a move.
 
 ## Connect the desktop app
+
+Install the prebuilt Linux client from a release on Ubuntu 24.04+ / Debian 13+:
+
+```bash
+curl -fsSL https://github.com/Kamyab7/MorphNet/releases/latest/download/install-client.sh | sudo bash
+morphnet
+```
+
+The installer downloads a checksum-verified desktop/helper pair, installs
+runtime dependencies and an app-menu launcher, and configures the privileged
+helper for the user invoking sudo. Run `morphnet` without sudo afterward.
+It requires systemd-resolved already running in stub mode. See the
+[client installation guide](docs/release-desktop.md) for requirements, pinned
+versions, upgrades, and manual installation. Installer release assets are
+available starting with v0.1.1.
 
 Follow the [desktop setup guide](internal/desktop/README.md) to install Linux GTK/WebKit dependencies. From the repository root:
 
