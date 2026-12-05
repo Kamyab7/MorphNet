@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X, Network, ShieldCheck, ShieldOff } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X, Network, ShieldCheck } from "lucide-react";
 import ConfigPicker from "./ConfigPicker";
 import {
   call,
@@ -175,9 +175,7 @@ export default function App() {
           <span className="brand-mark"><Network size={18} strokeWidth={1.7} aria-hidden="true" /></span>
           MorphNet<span className="brand-dot">.</span>
         </span>
-        <span className="mode-label">
-          {native ? "Control client" : "Browser preview"}
-        </span>
+        {!native && <span className="mode-label">Browser preview</span>}
       </header>
       <section className="connection" aria-label="Server connection">
         <div className="power-orbit">
@@ -196,15 +194,15 @@ export default function App() {
           <span className="status-dot" aria-hidden="true" />
           {labels[state.phase]}
         </p>
-        <p
+        {(!native || state.message) && <p
           className={`connection-message ${state.phase === "error" || state.routing === "error" ? "error" : ""}`}
           aria-live="polite"
           role={state.phase === "error" ? "alert" : undefined}
         >
           {!native
             ? "Open the desktop app to connect."
-            : state.message || "Control connection only. No VPN protection."}
-        </p>
+            : state.message}
+        </p>}
       </section>
       <section className="server-input" aria-label="Server configuration">
         {configs.profiles.length > 0 ? <>
@@ -281,12 +279,10 @@ export default function App() {
           </p>
         </div>
       </section>
-      <footer>
-        {state.routing === "active" ? <ShieldCheck size={12} aria-hidden="true" /> : <ShieldOff size={12} aria-hidden="true" />}
-        <span>{state.routing === "active"
-          ? "Transport ready · IPv4 routed · IPv6 blocked"
-          : "No device routing · No traffic protection"}</span>
-      </footer>
+      {state.routing === "active" && <footer>
+        <ShieldCheck size={12} aria-hidden="true" />
+        <span>Transport ready · IPv4 routed · IPv6 blocked</span>
+      </footer>}
     </main>
   );
 }

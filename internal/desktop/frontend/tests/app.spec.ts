@@ -143,6 +143,9 @@ test("native import, connection and disconnect preserve zero VPN traffic", async
 }) => {
   await mockNative(page);
   await page.goto("/");
+  await expect(page.getByText("Control client", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Control connection only. No VPN protection.", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("No device routing · No traffic protection", { exact: true })).toHaveCount(0);
   await page.getByLabel("Connection string").fill("morphnet://test");
   await page.getByRole("button", { name: "Connect to server" }).click();
   await expect(page.getByRole("status")).toHaveText("Connecting…");
@@ -217,7 +220,7 @@ for (const size of [
       ),
     ).toBe(true);
     await expect(
-      page.getByText("No device routing · No traffic protection"),
+      page.getByRole("region", { name: "VPN traffic" }),
     ).toBeInViewport();
     expect(errors).toEqual([]);
   });
@@ -243,7 +246,7 @@ test("raw transport readiness and failure do not imply device routing", async ({
   await expect(page.getByRole("status")).toHaveText("Connected to server");
   await expect(
     page.getByText("No device routing · No traffic protection"),
-  ).toBeVisible();
+  ).toHaveCount(0);
 });
 
 
@@ -259,7 +262,7 @@ test("routing activation enables power indicator and real payload rates; helper 
   await expect(page.getByLabel("Download speed")).not.toHaveText("0.00Mbps");
   await expect(page.getByLabel("Upload speed")).not.toHaveText("0.00Mbps");
   await page.evaluate(() => (window as unknown as { loseRouting: () => void }).loseRouting());
-  await expect(page.getByText("No device routing · No traffic protection")).toBeVisible();
+  await expect(page.getByText("No device routing · No traffic protection")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Disconnect from server" })).not.toHaveClass(/\bon\b/);
   await expect(page.getByLabel("Download speed")).toHaveText("0.00Mbps");
   await expect(page.getByRole("status")).toHaveText("Connected to server");
@@ -271,7 +274,7 @@ test("routing setup failure never displays VPN success", async ({ page }) => {
   await page.getByLabel("Connection string").fill("morphnet://routing-failure");
   await page.getByRole("button", { name: "Connect to server" }).click();
   await expect(page.getByText("Linux routing setup failed; check helper service")).toBeVisible();
-  await expect(page.getByText("No device routing · No traffic protection")).toBeVisible();
+  await expect(page.getByText("No device routing · No traffic protection")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Disconnect from server" })).not.toHaveClass(/\bon\b/);
   await expect(page.getByLabel("Upload speed")).toHaveText("0.00Mbps");
 });
