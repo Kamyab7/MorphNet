@@ -64,5 +64,8 @@ Copy-Item 'scripts/install-windows.ps1' $payload
 if (-not $SkipInstaller) {
     $nsis = Get-Command makensis.exe -ErrorAction SilentlyContinue
     if ($nsis) { $nsisPath = $nsis.Source } else { $nsisPath = "${env:ProgramFiles(x86)}/NSIS/makensis.exe" }
-    Run -Command $nsisPath -Arguments @("/DVERSION=$Version","/DPAYLOAD=$payload","/DOUTPUT=$output/morphnet-desktop_${Version}_windows_amd64_setup.exe",'deploy/windows/installer.nsi')
+    foreach ($required in @('morphnet.exe','morphnet-helper.exe','wintun.dll','install-windows.ps1')) {
+        if (-not (Test-Path (Join-Path $payload $required) -PathType Leaf)) { throw "Installer payload is missing $required" }
+    }
+    Run -Command $nsisPath -Arguments @("/DVERSION=$Version","/DPAYLOAD=$payload","/DOUTPUT=$(Join-Path $output "morphnet-desktop_${Version}_windows_amd64_setup.exe")",'deploy/windows/installer.nsi')
 }

@@ -36,7 +36,7 @@ Function .onInit
  SetRegView 64
  InitPluginsDir
  SetOutPath "$PLUGINSDIR"
- File "${PAYLOAD}/morphnet-helper.exe"
+ File "${PAYLOAD}\morphnet-helper.exe"
  nsExec::ExecToStack '"$PLUGINSDIR\morphnet-helper.exe" --is-elevated'
  Pop $0
  Pop $1
@@ -72,7 +72,7 @@ FunctionEnd
 Section "Install"
  SetShellVarContext all
  SetOutPath "$PLUGINSDIR\payload"
- File /r "${PAYLOAD}/*"
+ File /r "${PAYLOAD}\*"
  nsExec::ExecToStack '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\payload\install-windows.ps1" -Action Install -Payload "$PLUGINSDIR\payload" -Sid "$Sid" -Version "${VERSION}"'
  Pop $0
  Pop $1
