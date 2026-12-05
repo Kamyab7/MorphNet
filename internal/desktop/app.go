@@ -29,7 +29,7 @@ func Run() error {
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "MorphNet",
 		Width: 360, Height: 500, MinWidth: 320, MinHeight: 480,
-		BackgroundColour: application.NewRGB(16, 20, 23),
+		BackgroundColour: application.NewRGB(8, 13, 25),
 		URL:              "/",
 	})
 	return app.Run()

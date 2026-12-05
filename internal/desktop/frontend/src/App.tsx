@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X, Network, ShieldCheck, ShieldOff } from "lucide-react";
 import { flag } from "./locations";
 import {
   call,
@@ -169,16 +169,18 @@ export default function App() {
   }
 
   return (
-    <main className="vpn-app">
+    <main className="vpn-app" data-phase={state.phase} data-routing={state.routing}>
       <header className="app-header">
         <span className="brand">
-          MorphNet<span>.</span>
+          <span className="brand-mark"><Network size={18} strokeWidth={1.7} aria-hidden="true" /></span>
+          MorphNet<span className="brand-dot">.</span>
         </span>
         <span className="mode-label">
           {native ? "Control client" : "Browser preview"}
         </span>
       </header>
       <section className="connection" aria-label="Server connection">
+        <div className="power-orbit">
         <button
           className={`power-button ${state.routing === "active" ? "on" : ""}`}
           type="button"
@@ -187,9 +189,11 @@ export default function App() {
           disabled={!native || (busy && !active) || (!active && !connection.trim())}
           onClick={() => void toggle()}
         >
-          <Power size={28} strokeWidth={1.6} aria-hidden="true" />
+          <Power size={30} strokeWidth={1.5} aria-hidden="true" />
         </button>
+        </div>
         <p className="status" role="status">
+          <span className="status-dot" aria-hidden="true" />
           {labels[state.phase]}
         </p>
         <p
@@ -202,52 +206,56 @@ export default function App() {
             : state.message || "Control connection only. No VPN protection."}
         </p>
       </section>
-      <div className="server-input">
+      <section className="server-input" aria-label="Server configuration">
         {configs.profiles.length > 0 ? <>
-          <label htmlFor="saved-config">Config</label>
-          <div className="config-row">
-            <select id="saved-config" value={configs.selected} disabled={busy}
-              onChange={event => void switchConfig(event.target.value)}>
-              {configs.profiles.map(profile => <option key={profile.id} value={profile.id}>
-                {flag(profile.country)} {profile.name}
-              </option>)}
-            </select>
-            <button type="button" className="icon-button" aria-label="Add config" disabled={active || busy} onClick={addConfig}><Plus size={16} /></button>
-            <button type="button" className="icon-button" aria-label="Remove config" disabled={active || busy} onClick={() => void deleteConfig()}><Trash2 size={15} /></button>
+          <div className="config-heading">
+            <label htmlFor="saved-config">Config <span className="config-count">{configs.profiles.length} saved</span></label>
+            <div className="config-actions">
+              <button type="button" className="icon-button" aria-label="Add config" title={active ? "Disconnect to add a config" : "Add config"} disabled={active || busy} onClick={addConfig}><Plus size={15} /></button>
+              <button type="button" className="icon-button remove-button" aria-label="Remove config" title={active ? "Disconnect to remove this config" : "Remove config"} disabled={active || busy} onClick={() => void deleteConfig()}><Trash2 size={14} /></button>
+            </div>
           </div>
+          <select id="saved-config" aria-label="Config" value={configs.selected} disabled={busy}
+            onChange={event => void switchConfig(event.target.value)}>
+            {configs.profiles.map(profile => <option key={profile.id} value={profile.id}>
+              {flag(profile.country)} {profile.name}
+            </option>)}
+          </select>
         </> : <>
-        <label htmlFor="connection-string">Connection string</label>
-        <div className="config-row">
-        <input
-          id="connection-string"
-          type="password"
-          placeholder="Paste morphnet://…"
-          value={connection}
-          onChange={(event) => setConnection(event.target.value)}
-          disabled={active}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={4096}
-        />
-        <button type="button" className="icon-button" aria-label="Save config" disabled={!native || active || busy || !connection.trim()} onClick={addConfig}><Save size={16} /></button>
-        </div>
+          <div className="config-heading"><label htmlFor="connection-string">Connection string</label><span className="config-count">Add your server</span></div>
+          <div className="config-row">
+            <input
+              id="connection-string"
+              type="password"
+              placeholder="Paste morphnet://…"
+              value={connection}
+              onChange={(event) => setConnection(event.target.value)}
+              disabled={active}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={4096}
+            />
+            <button type="button" className="icon-button import-button" aria-label="Save config" title="Save config" disabled={!native || active || busy || !connection.trim()} onClick={addConfig}><Save size={16} /></button>
+          </div>
         </>}
-        <p className="server-address" title={state.endpoint}>
-          {state.endpoint || selected?.endpoint || "No server imported"}
+        <p className="server-address" title={state.endpoint || selected?.endpoint}>
+          <span className="endpoint-dot" aria-hidden="true" />
+          <span>{state.endpoint || selected?.endpoint || "Paste a connection string to get started."}</span>
         </p>
         {configError && !editing && <p className="config-error" role="alert">{configError}</p>}
-      </div>
+      </section>
       <dialog ref={dialog} aria-labelledby="config-dialog-title" onCancel={event => {
         if (busy) { event.preventDefault(); return; }
         setEditing(false);
         if (selected) setConnection(selected.connection);
       }} onClose={() => setEditing(false)}>
         {editing && <form onSubmit={event => { event.preventDefault(); void saveConfig(); }}>
-          <div className="dialog-heading"><h2 id="config-dialog-title">Save config</h2><button type="button" className="icon-button" aria-label="Close" disabled={busy} onClick={() => {
+          <div className="dialog-heading"><div><span className="eyebrow">YOUR SERVERS</span><h2 id="config-dialog-title">Save config</h2></div><button type="button" className="icon-button" aria-label="Close" disabled={busy} onClick={() => {
             setEditing(false);
             if (selected) setConnection(selected.connection);
           }}><X size={16} /></button></div>
-          <label htmlFor="config-name">Config name</label>
+          <p className="dialog-description">Give your server a name. Its location flag is detected after saving.</p>
+          <label htmlFor="config-name">Config name <span className="optional-label">Optional</span></label>
           <input id="config-name" value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Amsterdam" maxLength={100} disabled={busy} autoFocus />
           <label htmlFor="config-connection">Connection string</label>
           <input id="config-connection" type="password" value={connection} onChange={event => setConnection(event.target.value)} placeholder="Paste morphnet://…" maxLength={4096} autoComplete="off" spellCheck={false} disabled={busy} required />
@@ -277,9 +285,12 @@ export default function App() {
           </p>
         </div>
       </section>
-      <footer>{state.routing === "active"
-        ? "Transport ready · IPv4 routed · IPv6 blocked"
-        : "No device routing · No traffic protection"}</footer>
+      <footer>
+        {state.routing === "active" ? <ShieldCheck size={12} aria-hidden="true" /> : <ShieldOff size={12} aria-hidden="true" />}
+        <span>{state.routing === "active"
+          ? "Transport ready · IPv4 routed · IPv6 blocked"
+          : "No device routing · No traffic protection"}</span>
+      </footer>
     </main>
   );
 }
