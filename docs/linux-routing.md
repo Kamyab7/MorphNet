@@ -423,3 +423,10 @@ It requires subordinate UID/GID mappings, `newuidmap`, `newgidmap`, `unshare`,
 exactly the service's capability set in private user, mount and network
 namespaces, verifies the socket owner and mode, then checks graceful cleanup.
 It never sends a routing request or modifies host routing, DNS or firewall.
+
+## Browser administration
+
+The server now also embeds an HTTPS dashboard on TCP 8444 with an independent
+administrator login. See [dashboard setup, credentials and recovery](server-dashboard.md).
+The installer preserves existing VPN strings and manages a private GORM/SQLite
+database alongside the VPN identity. Allow TCP 8444 separately from the VPN ports.

@@ -20,12 +20,19 @@
     }
   },
   "remoteUser": "vscode",
-  "runArgs": ["--shm-size=1g"],
+  "runArgs": [
+    "--shm-size=1g"
+  ],
   "containerEnv": {
     "GDK_BACKEND": "x11",
     "LIBGL_ALWAYS_SOFTWARE": "1"
   },
-  "forwardPorts": [5173, 6080, 8443],
+  "forwardPorts": [
+    5173,
+    6080,
+    8443,
+    8444
+  ],
   "portsAttributes": {
     "5173": {
       "label": "MorphNet UI preview",
@@ -38,6 +45,11 @@
     "8443": {
       "label": "MorphNet control server",
       "onAutoForward": "silent",
+      "protocol": "https"
+    },
+    "8444": {
+      "label": "MorphNet server dashboard",
+      "onAutoForward": "notify",
       "protocol": "https"
     }
   },

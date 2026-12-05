@@ -14,6 +14,7 @@ task frontend:install
   npx --no-install playwright install --with-deps chromium
 )
 task frontend:build
+task dashboard:build
 
 printf '\nMorphNet is ready.\n'
 printf 'Server: task run:server\nDesktop: task run:client\nChecks: task check\n'

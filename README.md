@@ -18,7 +18,8 @@ Run on an Ubuntu/Debian server with systemd. Allow inbound **TCP and UDP 8443**.
 curl -fsSL https://github.com/Kamyab7/MorphNet/releases/latest/download/install-server.sh | sudo bash
 ```
 
-The installer starts the server and prints your private connection string.
+The installer starts the server and prints your private connection string and dashboard login.
+Open **https://YOUR_SERVER:8444** to manage devices, traffic and settings; allow inbound **TCP 8444**.
 
 ### Client
 
@@ -32,6 +33,7 @@ Open **MorphNet** from your app menu, or run `morphnet` without sudo. Paste the 
 
 ## Documentation
 
+- [Server dashboard and administrator login](docs/server-dashboard.md)
 - [Server setup and Linux routing](docs/linux-routing.md)
 - [Client installation and upgrades](docs/release-desktop.md)
 - [Development setup](.devcontainer/README.md)
