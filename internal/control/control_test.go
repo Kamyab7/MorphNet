@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -150,7 +151,7 @@ func TestIdentityPersistsAndRejectsCorruption(t *testing.T) {
 	}
 	for path, mode := range map[string]os.FileMode{directory: 0700, filepath.Join(directory, "identity.json"): 0600} {
 		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != mode {
+		if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
 			t.Fatal("incorrect credential permissions", err)
 		}
 	}

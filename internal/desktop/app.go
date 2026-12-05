@@ -1,17 +1,15 @@
 package desktop
 
 import (
-	"errors"
 	"github.com/Kamyab7/MorphNet/internal/protocol"
 	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"os"
 )
 
 // Run starts the native desktop application.
 func Run() error {
-	if os.Geteuid() == 0 {
-		return errors.New("run the desktop as your normal user; install the privileged helper separately")
+	if err := checkDesktopPrivileges(); err != nil {
+		return err
 	}
 	registry := &protocol.Registry{}
 	// Register additional custom protocol factories here as well as on the server.

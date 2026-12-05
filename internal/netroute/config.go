@@ -15,13 +15,10 @@ import (
 	"time"
 )
 
-const SocketPath = "/run/morphnet/helper.sock"
 const Pool4 = "10.89.0.0/24"
 const Pool6 = "fd53:4d4e:1::/64"
 const MTU = 1280
 
-var ErrSetup = errors.New("Linux routing setup failed; check helper service, systemd-resolved, and reserved routing resources")
-var ErrHelper = errors.New("Linux routing helper unavailable or unauthorized; install and configure morphnet-helper.service")
 var ErrLost = errors.New("device routing stopped; reconnect after checking the uplink and helper")
 
 // Request contains no credentials, executable names, interface names, or commands.
