@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Power } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X } from "lucide-react";
+import { flag } from "./locations";
 import {
   call,
+  configCall,
+  type Configs,
   disconnected,
   initializeBackend,
   nativeAvailable,
@@ -18,6 +21,12 @@ const labels = {
 export default function App() {
   const [state, setState] = useState<State>(disconnected);
   const [connection, setConnection] = useState("");
+  const [configs, setConfigs] = useState<Configs>({ profiles: [], selected: "" });
+  const [configError, setConfigError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
   const [native, setNative] = useState(nativeAvailable);
   const request = useRef(0);
   const sample = useRef({ time: performance.now(), up: 0, down: 0 });
@@ -52,7 +61,16 @@ export default function App() {
       }
     };
     void initializeBackend().then(() => {
-      if (mounted) void refresh();
+      if (mounted) {
+        void refresh();
+        if (nativeAvailable()) void configCall("Configs").then(next => {
+          if (!mounted) return;
+          setConfigs(next);
+          setConnection(next.profiles.find(p => p.id === next.selected)?.connection || "");
+        }).catch(() => {
+          if (mounted) setConfigError("Could not load saved configs. Try reopening the app.");
+        });
+      }
     });
     const timer = setInterval(() => void refresh(), 1000);
     return () => {
@@ -62,6 +80,72 @@ export default function App() {
   }, []);
 
   const active = state.phase === "connected" || state.phase === "connecting";
+  const selected = configs.profiles.find(p => p.id === configs.selected);
+  useEffect(() => {
+    if (editing) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [editing]);
+
+  async function saveConfig() {
+    setBusy(true);
+    setConfigError("");
+    try {
+      const next = await configCall("SaveConfig", name, connection.trim());
+      setConfigs(next);
+      setConnection(next.profiles.find(p => p.id === next.selected)?.connection || "");
+      setEditing(false);
+      // Save and close first; merge only the detected flag so a late lookup
+      // cannot undo a selection change or restore a removed config.
+      const id = next.selected;
+      void configCall("DetectConfig", id).then(detected => {
+        const country = detected.profiles.find(p => p.id === id)?.country;
+        if (!country) return;
+        setConfigs(current => ({
+          ...current,
+          profiles: current.profiles.map(p => p.id === id ? { ...p, country } : p),
+        }));
+      }).catch(() => { /* The config is already saved; keep its globe icon. */ });
+    } catch (error) {
+      setConfigError(typeof error === "string" ? error : error instanceof Error ? error.message : "Could not save config.");
+    } finally { setBusy(false); }
+  }
+
+  async function switchConfig(id: string) {
+    setBusy(true);
+    setConfigError("");
+    const version = ++request.current;
+    try {
+      const next = await configCall("SelectConfig", id);
+      const profile = next.profiles.find(p => p.id === id)!;
+      setConfigs(next);
+      setConnection(profile.connection);
+      if (active && version === request.current) {
+        setState({ ...disconnected, phase: "connecting" });
+        const result = await call("Connect", profile.connection);
+        if (version === request.current) setState(result);
+      }
+    } catch {
+      setConfigError("Could not switch config. Try again.");
+    } finally { setBusy(false); }
+  }
+
+  async function deleteConfig() {
+    setBusy(true);
+    setConfigError("");
+    try {
+      const next = await configCall("DeleteConfig", configs.selected);
+      setConfigs(next);
+      setConnection(next.profiles.find(p => p.id === next.selected)?.connection || "");
+    } catch { setConfigError("Could not remove config. Try again."); }
+    finally { setBusy(false); }
+  }
+
+  function addConfig() {
+    setName("");
+    setConfigError("");
+    if (selected) setConnection("");
+    setEditing(true);
+  }
   async function toggle() {
     const version = ++request.current;
     const disconnect = active;
@@ -100,7 +184,7 @@ export default function App() {
           type="button"
           aria-label={active ? "Disconnect from server" : "Connect to server"}
           aria-pressed={active}
-          disabled={!native || (!active && !connection.trim())}
+          disabled={!native || (busy && !active) || (!active && !connection.trim())}
           onClick={() => void toggle()}
         >
           <Power size={28} strokeWidth={1.6} aria-hidden="true" />
@@ -119,7 +203,21 @@ export default function App() {
         </p>
       </section>
       <div className="server-input">
+        {configs.profiles.length > 0 ? <>
+          <label htmlFor="saved-config">Config</label>
+          <div className="config-row">
+            <select id="saved-config" value={configs.selected} disabled={busy}
+              onChange={event => void switchConfig(event.target.value)}>
+              {configs.profiles.map(profile => <option key={profile.id} value={profile.id}>
+                {flag(profile.country)} {profile.name}
+              </option>)}
+            </select>
+            <button type="button" className="icon-button" aria-label="Add config" disabled={active || busy} onClick={addConfig}><Plus size={16} /></button>
+            <button type="button" className="icon-button" aria-label="Remove config" disabled={active || busy} onClick={() => void deleteConfig()}><Trash2 size={15} /></button>
+          </div>
+        </> : <>
         <label htmlFor="connection-string">Connection string</label>
+        <div className="config-row">
         <input
           id="connection-string"
           type="password"
@@ -131,10 +229,32 @@ export default function App() {
           spellCheck={false}
           maxLength={4096}
         />
+        <button type="button" className="icon-button" aria-label="Save config" disabled={!native || active || busy || !connection.trim()} onClick={addConfig}><Save size={16} /></button>
+        </div>
+        </>}
         <p className="server-address" title={state.endpoint}>
-          {state.endpoint || "No server imported"}
+          {state.endpoint || selected?.endpoint || "No server imported"}
         </p>
+        {configError && !editing && <p className="config-error" role="alert">{configError}</p>}
       </div>
+      <dialog ref={dialog} aria-labelledby="config-dialog-title" onCancel={event => {
+        if (busy) { event.preventDefault(); return; }
+        setEditing(false);
+        if (selected) setConnection(selected.connection);
+      }} onClose={() => setEditing(false)}>
+        {editing && <form onSubmit={event => { event.preventDefault(); void saveConfig(); }}>
+          <div className="dialog-heading"><h2 id="config-dialog-title">Save config</h2><button type="button" className="icon-button" aria-label="Close" disabled={busy} onClick={() => {
+            setEditing(false);
+            if (selected) setConnection(selected.connection);
+          }}><X size={16} /></button></div>
+          <label htmlFor="config-name">Config name</label>
+          <input id="config-name" value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Amsterdam" maxLength={100} disabled={busy} autoFocus />
+          <label htmlFor="config-connection">Connection string</label>
+          <input id="config-connection" type="password" value={connection} onChange={event => setConnection(event.target.value)} placeholder="Paste morphnet://…" maxLength={4096} autoComplete="off" spellCheck={false} disabled={busy} required />
+          {configError && <p className="config-error" role="alert">{configError}</p>}
+          <button className="save-button" type="submit" disabled={busy || !connection.trim()}>{busy ? "Saving…" : "Save config"}</button>
+        </form>}
+      </dialog>
       <section className="traffic" aria-label="VPN traffic">
         <div>
           <h2>
