@@ -68,11 +68,11 @@ func TestWindowsSetupRollbackAndCancellation(t *testing.T) {
 }
 func TestWindowsSIDValidation(t *testing.T) {
 	for _, sid := range []string{"", "WD", "S-1-1-0", "S-1-5-18", "S-1-5-32-544", "S-1-5-21-1-2-3-4)(A;;GA;;;WD)"} {
-		if validDesktopSID(sid) {
+		if ValidWindowsDesktopSID(sid) {
 			t.Fatalf("accepted unauthorized SID %q", sid)
 		}
 	}
-	if !validDesktopSID("S-1-5-21-1-2-3-1001") {
+	if !ValidWindowsDesktopSID("S-1-5-21-1-2-3-1001") {
 		t.Fatal("account SID rejected")
 	}
 }
@@ -82,7 +82,7 @@ func TestWindowsPipeSecurity(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid := user.User.Sid.String()
-	if !validDesktopSID(sid) {
+	if !ValidWindowsDesktopSID(sid) {
 		t.Skip("runner does not use a local/domain account SID")
 	}
 	listener, err := listenWindowsHelper(sid)

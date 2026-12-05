@@ -59,8 +59,7 @@ func (h helperService) Execute(_ []string, requests <-chan svc.ChangeRequest, st
 
 func install(sid string) error {
 	// Validate through SID parsing before storing service arguments.
-	parsed, err := windows.StringToSid(sid)
-	if err != nil || parsed.String() != sid || parsed.IdentifierAuthority() != windows.SECURITY_NT_AUTHORITY || parsed.SubAuthorityCount() != 5 || parsed.SubAuthority(0) != 21 {
+	if !netroute.ValidWindowsDesktopSID(sid) {
 		return errors.New("--sid requires a desktop account SID")
 	}
 	executable, err := os.Executable()

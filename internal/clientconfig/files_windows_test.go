@@ -2,8 +2,8 @@ package clientconfig
 
 import (
 	"golang.org/x/sys/windows"
-	"strings"
 	"testing"
+	"unsafe"
 )
 
 func TestWindowsProfilesArePrivate(t *testing.T) {
@@ -24,8 +24,34 @@ func TestWindowsProfilesArePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	acl := sd.String()
-	if !strings.Contains(acl, user.User.Sid.String()) || strings.Contains(acl, ";;;WD)") || strings.Contains(acl, ";;;BU)") || strings.Contains(acl, ";;;BA)") {
-		t.Fatalf("unexpected profile ACL: %s", acl)
+	// Compare binary SIDs: Windows may serialize the current account as an
+	// SDDL alias such as LA instead of its numeric SID.
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acl == nil || acl.AceCount != 2 {
+		t.Fatalf("unexpected profile ACL: %s", sd.String())
+	}
+	seenUser, seenSystem := false, false
+	for i := uint32(0); i < uint32(acl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(acl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Mask != 0x1f01ff {
+			t.Fatalf("unexpected profile access: %s", sd.String())
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		if sid.Equals(user.User.Sid) {
+			seenUser = true
+		} else if sid.IsWellKnown(windows.WinLocalSystemSid) {
+			seenSystem = true
+		} else {
+			t.Fatalf("unexpected profile trustee: %s", sid.String())
+		}
+	}
+	if !seenUser || !seenSystem {
+		t.Fatalf("missing profile trustee: %s", sd.String())
 	}
 }

@@ -3,6 +3,7 @@ package netroute
 import (
 	"context"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/Microsoft/go-winio"
@@ -57,14 +58,14 @@ func dialHelper(ctx context.Context) (net.Conn, error) {
 	return c, nil
 }
 
-func validDesktopSID(value string) bool {
+func ValidWindowsDesktopSID(value string) bool {
 	sid, err := windows.StringToSid(value)
 	// Account SIDs only; never authorize Everyone, SYSTEM, or an administrative group.
-	return err == nil && sid.String() == value && sid.IdentifierAuthority() == windows.SECURITY_NT_AUTHORITY && sid.SubAuthorityCount() == 5 && sid.SubAuthority(0) == 21
+	return err == nil && sid.String() == value && strings.HasPrefix(value, "S-1-5-21-") && len(strings.Split(value, "-")) == 8
 }
 
 func listenWindowsHelper(sid string) (net.Listener, error) {
-	if !validDesktopSID(sid) {
+	if !ValidWindowsDesktopSID(sid) {
 		return nil, ErrHelper
 	}
 	// 0x12019b grants pipe read/write but excludes FILE_CREATE_PIPE_INSTANCE (4).
