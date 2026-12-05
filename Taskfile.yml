@@ -14,10 +14,17 @@ tasks:
       - task: build:client
 
   build:helper:
-    platforms: [linux]
-    desc: Build the Linux privileged routing helper (install as root-owned service)
+    platforms: [linux, windows]
+    desc: Build the privileged routing helper
     cmds:
-      - go build -o bin/morphnet-helper ./cmd/helper
+      - go build -o bin/morphnet-helper{{exeExt}} ./cmd/helper
+
+  release:windows:
+    platforms: [windows]
+    desc: Build the Windows x64 installer (pass -Version vX.Y.Z after --)
+    deps: [frontend:build]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-release-windows.ps1 {{.CLI_ARGS}}
 
   test:helper:
     platforms: [linux]
