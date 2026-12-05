@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Kamyab7/MorphNet/internal/clientconfig"
 	"github.com/Kamyab7/MorphNet/internal/connection"
 	"github.com/Kamyab7/MorphNet/internal/control"
 	"github.com/Kamyab7/MorphNet/internal/netroute"
@@ -37,6 +38,7 @@ type routingDevice interface {
 }
 
 type Service struct {
+	configs        clientconfig.Store
 	mu             sync.Mutex
 	state          State
 	generation     uint64
@@ -52,11 +54,25 @@ type Service struct {
 	heartbeat      time.Duration
 }
 
+func (s *Service) Configs() (clientconfig.Collection, error) { return s.configs.List() }
+func (s *Service) SaveConfig(name, value string) (clientconfig.Collection, error) {
+	return s.configs.Save(name, "", value)
+}
+func (s *Service) DetectConfig(id string) (clientconfig.Collection, error) {
+	return s.configs.Detect(id)
+}
+func (s *Service) SelectConfig(id string) (clientconfig.Collection, error) {
+	return s.configs.Select(id)
+}
+func (s *Service) DeleteConfig(id string) (clientconfig.Collection, error) {
+	return s.configs.Delete(id)
+}
+
 func NewService(registry *protocol.Registry) *Service {
 	if registry == nil {
 		registry = &protocol.Registry{}
 	}
-	return &Service{state: disconnectedState(), registry: registry, heartbeat: control.HeartbeatInterval, activate: func(ctx context.Context, r netroute.Request, p morphweft.PacketSession) (routingDevice, error) {
+	return &Service{configs: clientconfig.Store{Locate: clientconfig.DetectCountry}, state: disconnectedState(), registry: registry, heartbeat: control.HeartbeatInterval, activate: func(ctx context.Context, r netroute.Request, p morphweft.PacketSession) (routingDevice, error) {
 		return netroute.Activate(ctx, r, p)
 	}}
 }
