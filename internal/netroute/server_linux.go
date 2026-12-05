@@ -285,3 +285,10 @@ func CleanupServer() error {
 	defer lock.Close()
 	return errors.Join(recoverTransaction(systemRunner{}, "/run/morphnet-server/server.json"), clearConntrack(netip.Addr{}))
 }
+
+func (s *Server) PeerStats(id string) protocol.PeerStats {
+	if p, ok := s.PacketServer.(protocol.PeerReporter); ok {
+		return p.PeerStats(id)
+	}
+	return protocol.PeerStats{}
+}

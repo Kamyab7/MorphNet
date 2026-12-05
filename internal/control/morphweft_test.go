@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kamyab7/MorphNet/internal/protocol"
 	"github.com/Kamyab7/MorphNet/internal/protocol/morphweft"
+	"github.com/Kamyab7/MorphNet/internal/serverstate"
 )
 
 func TestPinnedHTTPSGrantToRealUDPAndRevocation(t *testing.T) {
@@ -65,6 +67,17 @@ func TestPinnedHTTPSGrantToRealUDPAndRevocation(t *testing.T) {
 	received, err := session.(morphweft.PacketServer).ReadPacket(ctx)
 	if err != nil || received.ClientID != controlSession.ID || !bytes.Equal(received.Data, packet) {
 		t.Fatal("HTTPS-to-UDP round trip failed", err)
+	}
+	snapshot := session.(protocol.PeerReporter).PeerStats(controlSession.ID)
+	if snapshot.UploadedBytes != uint64(len(packet)) || snapshot.DownloadedBytes != 0 || snapshot.IPv6 != grant.IPv6 || !snapshot.Ready {
+		t.Fatal("incorrect per-session telemetry", snapshot)
+	}
+	if _, err = client.NewTunnelConfig(ctx, controlSession.ID, factory.ID()); err != nil {
+		t.Fatal(err)
+	}
+	renewed := session.(protocol.PeerReporter).PeerStats(controlSession.ID)
+	if renewed.UploadedBytes != snapshot.UploadedBytes {
+		t.Fatal("renewal reset accounting")
 	}
 	if err = client.Disconnect(ctx, controlSession.ID); err != nil {
 		t.Fatal(err)
@@ -124,6 +137,72 @@ func TestTunnelAPIRequiresAuthenticationAndStrictBody(t *testing.T) {
 		err := client.requestBody(context.Background(), "POST", "/v1/sessions/"+session.ID+"/tunnels", []byte(body), &output)
 		if !errors.Is(err, ErrResponse) {
 			t.Fatal("invalid request accepted", err)
+		}
+	}
+}
+
+func TestDeviceOwnershipRevocationAndLegacyCompatibility(t *testing.T) {
+	state, e := serverstate.Open(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { state.Close() })
+	server, legacy, profile, _, _ := setup(t)
+	if e = state.Seed(profile.Token, serverstate.Settings{Name: "Test"}); e != nil {
+		t.Fatal(e)
+	}
+	server.SetState(state)
+	first, token, e := state.NewDevice("first", nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, other, e := state.NewDevice("second", nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := profile
+	p.Token = token
+	a, e := NewClient(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer a.Close()
+	p.Token = other
+	b, e := NewClient(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer b.Close()
+	ctx := context.Background()
+	session, e := a.Connect(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Refresh(ctx, session.ID); !errors.Is(e, ErrSessionExpired) {
+		t.Fatal("another device refreshed session", e)
+	}
+	if e = b.request(ctx, "DELETE", "/v1/sessions/"+session.ID, nil); !errors.Is(e, ErrSessionExpired) {
+		t.Fatal("another device removed session", e)
+	}
+	if _, e = b.NewTunnelConfig(ctx, session.ID, morphweft.ID); !errors.Is(e, ErrSessionExpired) {
+		t.Fatal("another device provisioned session", e)
+	}
+	if _, e = a.Refresh(ctx, session.ID); e != nil {
+		t.Fatal("another device removed the session", e)
+	}
+	if _, e = legacy.Connect(ctx); e != nil {
+		t.Fatal("legacy string stopped working", e)
+	}
+	if e = state.DB.Model(&serverstate.Device{}).Where("id = ?", first.ID).Update("revoked", true).Error; e != nil {
+		t.Fatal(e)
+	}
+	server.RevokeDevice(first.ID)
+	if _, e = a.Connect(ctx); !errors.Is(e, ErrAuthentication) {
+		t.Fatal("revoked credential reconnected", e)
+	}
+	for _, c := range server.Snapshot() {
+		if c.DeviceID == first.ID {
+			t.Fatal("revoked session survived")
 		}
 	}
 }

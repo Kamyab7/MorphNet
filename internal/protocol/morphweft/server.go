@@ -14,6 +14,7 @@ import (
 
 type serverDriver struct{ times *timing }
 type owner struct {
+	traffic          traffic
 	id               string
 	ipv4, ipv6       string
 	grants           map[string]*peer
@@ -224,7 +225,7 @@ func (s *serverSession) NewClientConfig(ctx context.Context, id string) (json.Ra
 		s.mu.Unlock()
 		return nil, err
 	}
-	p.onSent = func(count int) { s.traffic.up.Add(uint64(count)) }
+	p.onSent = func(count int) { s.traffic.up.Add(uint64(count)); o.traffic.down.Add(uint64(count)) }
 	p.deliver = func(peer *peer, data []byte) {
 		select {
 		case s.incoming <- received{peer: peer, clientID: id, data: data}:
@@ -354,7 +355,29 @@ func (s *serverSession) ReadPacket(ctx context.Context) (PeerPacket, error) {
 				continue
 			}
 			s.traffic.down.Add(uint64(len(r.data)))
+			s.mu.Lock()
+			if o := s.owners[r.clientID]; o != nil {
+				o.traffic.up.Add(uint64(len(r.data)))
+			}
+			s.mu.Unlock()
 			return PeerPacket{ClientID: r.clientID, Data: r.data}, nil
 		}
 	}
+}
+
+func (s *serverSession) PeerStats(id string) protocol.PeerStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.owners[id]
+	if o == nil {
+		return protocol.PeerStats{}
+	}
+	v := protocol.PeerStats{IPv4: o.ipv4, IPv6: o.ipv6, UploadedBytes: o.traffic.up.Load(), DownloadedBytes: o.traffic.down.Load()}
+	if p := o.current; p != nil {
+		p.mu.Lock()
+		v.Ready = p.activated && !p.closed
+		v.LastSeen = p.lastSeen
+		p.mu.Unlock()
+	}
+	return v
 }

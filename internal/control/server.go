@@ -8,9 +8,11 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"github.com/Kamyab7/MorphNet/internal/serverstate"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,23 +41,33 @@ type SessionInfo struct {
 // Server tracks expiring control sessions. Registered protocol IDs describe
 // available code; registration alone never starts a VPN or reports protection.
 type Server struct {
-	identity  *Identity
-	registry  *protocol.Registry
-	mu        sync.Mutex
-	sessions  map[string]time.Time
-	providers map[string]protocol.Session
-	routing   atomic.Bool
-	now       func() time.Time
+	state           *serverstate.Store
+	owners          map[string]string
+	started         map[string]time.Time
+	identity        *Identity
+	registry        *protocol.Registry
+	mu              sync.Mutex
+	sessions        map[string]time.Time
+	providers       map[string]protocol.Session
+	routing         atomic.Bool
+	lastAuthFailure atomic.Int64
+	now             func() time.Time
 }
 
 func NewServer(identity *Identity, registry *protocol.Registry) *Server {
 	if registry == nil {
 		registry = &protocol.Registry{}
 	}
-	return &Server{identity: identity, registry: registry, sessions: make(map[string]time.Time), providers: make(map[string]protocol.Session), now: time.Now}
+	return &Server{owners: map[string]string{}, started: map[string]time.Time{}, identity: identity, registry: registry, sessions: make(map[string]time.Time), providers: make(map[string]protocol.Session), now: time.Now}
 }
 func (s *Server) info() ServerInfo {
-	return ServerInfo{ID: s.identity.ID, Name: s.identity.Name, Protocols: s.registry.IDs(), VPNAvailable: s.routing.Load()}
+	name := s.identity.Name
+	if s.state != nil {
+		if v, e := s.state.Settings(); e == nil {
+			name = v.Name
+		}
+	}
+	return ServerInfo{ID: s.identity.ID, Name: name, Protocols: s.registry.IDs(), VPNAvailable: s.routing.Load()}
 }
 
 // SetRoutingAvailable reports OS adapter readiness, not a cryptographic security guarantee.
@@ -79,20 +91,36 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/sessions/{id}", s.remove)
 	mux.HandleFunc("POST /v1/sessions/{id}/tunnels", s.newTunnel)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		expected := sha256.Sum256([]byte("Bearer " + s.identity.Token))
-		supplied := sha256.Sum256([]byte(r.Header.Get("Authorization")))
-		if subtle.ConstantTimeCompare(expected[:], supplied[:]) != 1 {
-			failure(w, http.StatusUnauthorized, "authentication failed")
-			return
+
+		if s.state != nil {
+			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			owner, valid := s.state.Authenticate(token)
+			if !ok || !valid {
+				now := time.Now().Unix()
+				last := s.lastAuthFailure.Load()
+				if now-last >= 5 && s.lastAuthFailure.CompareAndSwap(last, now) {
+					_ = s.state.Event("authentication", "VPN credential authentication failed", "")
+				}
+				failure(w, http.StatusUnauthorized, "authentication failed")
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), ownerKey{}, owner))
+		} else {
+			expected := sha256.Sum256([]byte("Bearer " + s.identity.Token))
+			supplied := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+			if subtle.ConstantTimeCompare(expected[:], supplied[:]) != 1 {
+				failure(w, http.StatusUnauthorized, "authentication failed")
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})
 }
 func (s *Server) pruneLocked(now time.Time) {
 	for id, expiry := range s.sessions {
-		if !now.Before(expiry) {
-			delete(s.sessions, id)
+		if !now.Before(expiry) || (s.state != nil && !s.state.Allowed(s.owners[id])) {
 			s.revokeLocked(id)
+			delete(s.sessions, id)
 		}
 	}
 }
@@ -117,6 +145,26 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	}
 	expires := now.Add(SessionTTL)
 	s.sessions[id] = expires
+	if s.state != nil {
+		owner, _ := r.Context().Value(ownerKey{}).(string)
+		if !s.requestAllowed(r, owner) {
+			delete(s.sessions, id)
+			s.mu.Unlock()
+			failure(w, http.StatusUnauthorized, "authentication failed")
+			return
+		}
+		s.owners[id] = owner
+		s.started[id] = now
+		if e := s.state.OpenSession(id, owner, now); e != nil {
+			delete(s.sessions, id)
+			delete(s.owners, id)
+			delete(s.started, id)
+			s.mu.Unlock()
+			failure(w, 503, "cannot persist session")
+			return
+		}
+		_ = s.state.Event("connection", "Control session opened", owner)
+	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusCreated, SessionInfo{ID: id, Server: s.info(), ExpiresAt: expires})
 }
@@ -125,6 +173,11 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	s.pruneLocked(now)
 	id := r.PathValue("id")
+	if !s.ownsLocked(r, id) {
+		s.mu.Unlock()
+		failure(w, http.StatusNotFound, "session not found")
+		return
+	}
 	if _, ok := s.sessions[id]; !ok {
 		s.mu.Unlock()
 		failure(w, http.StatusNotFound, "session not found")
@@ -145,9 +198,14 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.pruneLocked(s.now())
 	id := r.PathValue("id")
+	if !s.ownsLocked(r, id) {
+		s.mu.Unlock()
+		failure(w, http.StatusNotFound, "session not found")
+		return
+	}
 	_, ok := s.sessions[id]
-	delete(s.sessions, id)
 	s.revokeLocked(id)
+	delete(s.sessions, id)
 	s.mu.Unlock()
 	if !ok {
 		failure(w, http.StatusNotFound, "session not found")
@@ -229,6 +287,19 @@ func (s *Server) AttachProtocol(id string, session protocol.Session) error {
 	return nil
 }
 func (s *Server) revokeLocked(id string) {
+	if s.state != nil {
+		if _, ok := s.owners[id]; ok {
+			v := s.snapshotLocked(id)
+			now := s.now()
+			v.EndedAt = &now
+			v.Ready = false
+			_ = s.state.RecordSession(v)
+			_ = s.state.Event("connection", "Control session closed", v.DeviceID)
+			delete(s.owners, id)
+			delete(s.started, id)
+		}
+	}
+
 	for _, session := range s.providers {
 		_ = session.(protocol.Provisioner).RevokeClient(id)
 	}
@@ -251,6 +322,11 @@ func (s *Server) newTunnel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.mu.Lock()
 	s.pruneLocked(s.now())
+	if !s.ownsLocked(r, id) {
+		s.mu.Unlock()
+		failure(w, http.StatusNotFound, "session not found")
+		return
+	}
 	_, exists := s.sessions[id]
 	provider := s.providers[request.Protocol]
 	s.mu.Unlock()
@@ -270,6 +346,9 @@ func (s *Server) newTunnel(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.pruneLocked(s.now())
 	_, exists = s.sessions[id]
+	if s.state != nil && !s.state.Allowed(s.owners[id]) {
+		exists = false
+	}
 	if !exists {
 		_ = provider.(protocol.Provisioner).RevokeClient(id)
 	}
@@ -279,4 +358,87 @@ func (s *Server) newTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, config)
+}
+
+type ownerKey struct{}
+
+func (s *Server) SetState(state *serverstate.Store) { s.state = state }
+func (s *Server) ownsLocked(r *http.Request, id string) bool {
+	if s.state == nil {
+		return true
+	}
+	owner, _ := r.Context().Value(ownerKey{}).(string)
+	return owner != "" && s.owners[id] == owner && s.requestAllowed(r, owner)
+}
+func (s *Server) snapshotLocked(id string) serverstate.Connection {
+	c := serverstate.Connection{ID: id, DeviceID: s.owners[id], StartedAt: s.started[id], LastSeen: s.sessions[id].Add(-SessionTTL)}
+	for _, p := range s.providers {
+		if reporter, ok := p.(protocol.PeerReporter); ok {
+			v := reporter.PeerStats(id)
+			c.IPv4 = v.IPv4
+			c.IPv6 = v.IPv6
+			c.Ready = v.Ready
+			if v.LastSeen.After(c.LastSeen) {
+				c.LastSeen = v.LastSeen
+			}
+			c.Upload += v.UploadedBytes
+			c.Download += v.DownloadedBytes
+		}
+	}
+	return c
+}
+func (s *Server) Snapshot() []serverstate.Connection {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(s.now())
+	v := []serverstate.Connection{}
+	for id := range s.sessions {
+		v = append(v, s.snapshotLocked(id))
+	}
+	return v
+}
+func (s *Server) Disconnect(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sessions[id]; !ok {
+		return false
+	}
+	s.revokeLocked(id)
+	delete(s.sessions, id)
+	return true
+}
+func (s *Server) RevokeDevice(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for session, owner := range s.owners {
+		if owner == id {
+			s.revokeLocked(session)
+			delete(s.sessions, session)
+		}
+	}
+}
+func (s *Server) RoutingAvailable() bool { return s.routing.Load() }
+
+func (s *Server) requestAllowed(r *http.Request, owner string) bool {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	id, valid := s.state.Authenticate(token)
+	return ok && valid && id == owner
+}
+
+func (s *Server) TransportAvailable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.providers) == 0 {
+		return false
+	}
+	for _, p := range s.providers {
+		if monitored, ok := p.(protocol.MonitoredSession); ok {
+			select {
+			case <-monitored.Done():
+				return false
+			default:
+			}
+		}
+	}
+	return true
 }

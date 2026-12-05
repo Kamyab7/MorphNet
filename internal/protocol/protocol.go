@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"sync"
+	"time"
 )
 
 // Stats counts tunnel payload bytes, not control-plane traffic.
@@ -107,3 +108,14 @@ type ConfigRenewingClient interface {
 // RenewalRequester lets a control heartbeat convey the server's record limit.
 type RenewalRequester interface{ RequestRenewal() }
 type RenewalProvider interface{ NeedsRenewal(string) bool }
+
+// PeerStats is a snapshot of a control session's tunnel, with client-perspective counters.
+type PeerStats struct {
+	IPv4            string    `json:"ipv4"`
+	IPv6            string    `json:"ipv6"`
+	Ready           bool      `json:"ready"`
+	LastSeen        time.Time `json:"lastSeen"`
+	UploadedBytes   uint64    `json:"uploadedBytes"`
+	DownloadedBytes uint64    `json:"downloadedBytes"`
+}
+type PeerReporter interface{ PeerStats(string) PeerStats }
