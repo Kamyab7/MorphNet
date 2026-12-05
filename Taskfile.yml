@@ -37,7 +37,8 @@ tasks:
       - scripts/test-linux-routing.sh
 
   build:server:
-    desc: Build the headless server (no desktop dependencies required)
+    desc: Build the headless server with embedded dashboard
+    deps: [dashboard:build]
     cmds:
       - go build -o bin/morphnet-server{{exeExt}} ./cmd/server
 
@@ -54,6 +55,7 @@ tasks:
 
   run:server:
     desc: Run the headless server (pass flags after --)
+    deps: [dashboard:build]
     cmds:
       - go run ./cmd/server {{.CLI_ARGS}}
 
@@ -62,6 +64,25 @@ tasks:
     deps: [frontend:build]
     cmds:
       - go run ./cmd/client
+
+  dashboard:install:
+    desc: Install dashboard frontend dependencies
+    dir: internal/dashboard/frontend
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds: [npm ci]
+
+  dashboard:build:
+    desc: Build the embedded server dashboard
+    deps: [dashboard:install]
+    run: once
+    cmds: [npm --prefix internal/dashboard/frontend run build]
+
+  test:dashboard:
+    desc: Test dashboard browser flows
+    dir: internal/dashboard/frontend
+    deps: [dashboard:build]
+    cmds: [npm test]
 
   frontend:install:
     desc: Install frontend dependencies from the lockfile
@@ -89,18 +110,19 @@ tasks:
 
   test:
     desc: Prepare frontend assets and run all Go tests (flags after --)
-    deps: [frontend:build]
+    deps: [frontend:build, dashboard:build]
     cmds:
       - go test {{.CLI_ARGS}} ./...
 
   test:server:
+    deps: [dashboard:build]
     desc: Test the server and shared logic without desktop dependencies
     cmds:
-      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol/... ./internal/netroute
+      - go test {{.CLI_ARGS}} ./cmd/server ./internal/connection ./internal/control ./internal/protocol/... ./internal/netroute ./internal/serverstate ./internal/dashboard
 
   test:race:
     desc: Prepare frontend assets and run all Go tests with the race detector
-    deps: [frontend:build]
+    deps: [frontend:build, dashboard:build]
     cmds:
       - go test -race {{.CLI_ARGS}} ./...
 
@@ -117,6 +139,7 @@ tasks:
       - task: vet
       - task: test:race
       - task: test:frontend
+      - task: test:dashboard
 
   fmt:
     desc: Format Go source files
@@ -125,7 +148,7 @@ tasks:
 
   vet:
     desc: Prepare frontend assets and vet all Go packages
-    deps: [frontend:build]
+    deps: [frontend:build, dashboard:build]
     cmds:
       - go vet ./...
 

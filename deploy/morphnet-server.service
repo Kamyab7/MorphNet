@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 # Replace addresses and eth0 with this server's actual endpoints and egress.
 # Bind UDP to a concrete local address on a server with multiple uplinks.
-ExecStart=/usr/local/bin/morphnet-server --listen :8443 --advertise vpn.example.com:8443 --udp-listen 203.0.113.10:8443 --routing --egress eth0 --state-dir /var/lib/morphnet --write-connection-file
+ExecStart=/usr/local/bin/morphnet-server --listen :8443 --advertise vpn.example.com:8443 --udp-listen 203.0.113.10:8443 --routing --egress eth0 --state-dir /var/lib/morphnet --write-connection-file --dashboard-listen :8444
 ExecStopPost=/usr/local/bin/morphnet-server --cleanup-routing
 Restart=on-failure
 RestartSec=2

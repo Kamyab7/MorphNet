@@ -32,6 +32,12 @@ with tempfile.TemporaryDirectory() as directory:
 
         def do_GET(self):
             state["requests"] += 1
+            if self.path == '/healthz':
+                assert self.headers.get('Authorization') is None, 'VPN credential sent to dashboard health endpoint'
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({'ready': True, 'routing': state['ready']}).encode())
+                return
             authenticated = self.headers.get("Authorization") == "Bearer installer-test-credential"
             self.send_response(200 if authenticated else 401)
             self.end_headers()
@@ -70,8 +76,21 @@ with tempfile.TemporaryDirectory() as directory:
         profile["fingerprint"] = fingerprint
         profile["endpoint"] = f"wrong.example.com:{port}"
         probe(False)
+        # Dashboard readiness remains usable when legacy VPN access has been disabled.
+        runtime = {'endpoint': f'vpn.example.com:{port}', 'dashboardListen': f'127.0.0.1:{port}', 'dashboardFingerprint': fingerprint}
+        runtime_path = directory / 'server-runtime.json'
+        runtime_path.write_text(json.dumps(runtime))
+        probe(True)
+        state['ready'] = False
+        probe(False)
+        state['ready'] = True
+        requests = state['requests']
+        runtime['dashboardFingerprint'] = '0' * 64
+        runtime_path.write_text(json.dumps(runtime))
+        probe(False)
+        assert state['requests'] == requests, 'dashboard HTTP sent before certificate pin validation'
     finally:
         server.shutdown()
         server.server_close()
         worker.join(timeout=5)
-print("PASS installer: real TLS readiness, missing routing, wrong endpoint/pin, credential redaction")
+print("PASS installer: real TLS readiness, missing routing, wrong endpoint/pin, credential redaction, dashboard readiness with legacy access disabled")

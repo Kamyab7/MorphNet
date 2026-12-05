@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build native Linux archives. Build the embedded frontend before calling this.
+# Build native Linux archives. Build both embedded frontends before calling this.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=${1:?Usage: scripts/build-release.sh vMAJOR.MINOR.PATCH[-PRERELEASE]}
@@ -14,7 +14,7 @@ mkdir -p "$output"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/server" "$scratch/desktop"
-CGO_ENABLED=0 go build -trimpath -o "$scratch/server/morphnet-server" ./cmd/server
+CGO_ENABLED=1 go build -trimpath -tags "netgo osusergo sqlite_omit_load_extension" -ldflags "-linkmode external -extldflags -static -X main.buildVersion=$version" -o "$scratch/server/morphnet-server" ./cmd/server
 CGO_ENABLED=0 go build -trimpath -o "$scratch/desktop/morphnet-helper" ./cmd/helper
 CGO_ENABLED=1 go build -trimpath -o "$scratch/desktop/morphnet" ./cmd/client
 cp deploy/morphnet-server.service LICENSE "$scratch/server/"

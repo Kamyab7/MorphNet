@@ -34,7 +34,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: internal/desktop/frontend/package-lock.json
+          cache-dependency-path: |
+            internal/desktop/frontend/package-lock.json
+            internal/dashboard/frontend/package-lock.json
       - name: Install native dependencies
         run: |
           sudo apt-get update
@@ -43,6 +45,8 @@ jobs:
         run: |
           npm --prefix internal/desktop/frontend ci
           npm --prefix internal/desktop/frontend run build
+          npm --prefix internal/dashboard/frontend ci
+          npm --prefix internal/dashboard/frontend run build
       - name: Vet and race-test all Go packages
         run: |
           go vet ./...
@@ -56,10 +60,15 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm test
+      - name: Test dashboard browser UI
+        working-directory: internal/dashboard/frontend
+        run: npm test
       - name: Build release archives
         env:
           BUILD_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.0.0-ci' }}
-        run: scripts/build-release.sh "$BUILD_VERSION"
+        run: |
+          scripts/build-release.sh "$BUILD_VERSION"
+          python3 scripts/test-release-server.py "bin/release/morphnet-server_${BUILD_VERSION}_linux_${{ matrix.arch }}.tar.gz"
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux-${{ matrix.arch }}

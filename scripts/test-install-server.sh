@@ -4,7 +4,7 @@
 set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [[ ${1:-} != --case ]]; then
-  for name in arguments stdin network rejection install rerun rollback-new rollback-update rollback-incomplete release-latest release-pinned release-arm64 checksum release-missing-checksum release-duplicate-checksum release-invalid-archive release-unavailable; do
+  for name in arguments stdin network rejection install rerun settings-preservation rollback-new rollback-update rollback-database rollback-incomplete release-latest release-pinned release-arm64 checksum release-missing-checksum release-duplicate-checksum release-invalid-archive release-unavailable; do
     bash "$0" --case "$name"
     printf 'PASS installer: %s\n' "$name"
   done
@@ -43,7 +43,16 @@ systemctl() {
       # Reproduce 209/STDOUT when the parent directory is absent; the installer
       # must create it before invoking systemctl, not rely on this mock to do so.
       [[ -d "$STATE_DIR" && $(stat -c %a "$STATE_DIR") == 700 ]] || return 209
-      if [[ -f "$TEST_ROOT/fail-start" ]]; then rm "$TEST_ROOT/fail-start"; return 1; fi
+      if [[ -f "$TEST_ROOT/fail-start" ]]; then
+        if [[ -f "$STATE_DIR/dashboard.db" ]]; then
+          python3 - "$STATE_DIR/dashboard.db" <<'PYDB'
+import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("UPDATE fixture SET value = 'changed during failed upgrade'")
+PYDB
+        fi
+        rm "$TEST_ROOT/fail-start"; return 1
+      fi
       if [[ ! -e "$STATE_DIR/identity.json" ]]; then printf 'identity preserved\n' > "$STATE_DIR/identity.json"; fi
       printf 1 > "$TEST_ROOT/active"
       printf 'morphnet://v1/test-only\n' > "$STATE_DIR/connection.txt";;
@@ -131,8 +140,44 @@ case "$2" in
     grep -Fxq "$MARKER" "$SYSCTL_FILE"
     grep -Fxq 'identity preserved' "$STATE_DIR/identity.json"
     grep -Fxq 'morphnet://v1/test-only' "$TEST_ROOT/output";;
-  rollback-new|rollback-update)
-    [[ "$2" != rollback-update ]] || old_install
+  settings-preservation)
+    old_install
+    export TEST_ROOT
+    parse_args --dashboard-port 9555
+    render_unit "$REPO_ROOT/deploy/morphnet-server.service" "$WORK_DIR/server.service"
+    printf '%s\n' '--dashboard-listen' > "$WORK_DIR/server-help"
+    cat > "$WORK_DIR/morphnet-server" <<'PYBINARY'
+#!/usr/bin/env python3
+import json,os,pathlib,sys
+pathlib.Path(os.environ['TEST_ROOT'],'configure-args.json').write_text(json.dumps(sys.argv[1:]))
+PYBINARY
+    python3 - "$STATE_DIR/dashboard.db" <<'PYDB'
+import json,sqlite3,sys
+network={'listen':':9443','advertise':'saved.example.com:9443','udpListen':'8.8.8.8:9443','udpAdvertise':'saved.example.com:9443','dashboardListen':'127.0.0.1:9444','egress':'saved0','routing':True}
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute('CREATE TABLE setting_rows (id INTEGER PRIMARY KEY, data TEXT)')
+    db.execute('INSERT INTO setting_rows VALUES (1,?)',(json.dumps({'network':network}),))
+PYDB
+    apply_installation > "$TEST_ROOT/output"
+    python3 - "$TEST_ROOT/configure-args.json" <<'PYARGS'
+import json,pathlib,sys
+args=json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert args[-2:]==['--dashboard-listen','127.0.0.1:9555'],args
+assert '--listen' not in args and '--advertise' not in args and '--egress' not in args,args
+PYARGS
+    ;;
+  rollback-new|rollback-update|rollback-database)
+    [[ "$2" == rollback-new ]] || old_install
+    if [[ "$2" == rollback-database ]]; then
+      python3 - "$STATE_DIR/dashboard.db" <<'PYDB'
+import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute('CREATE TABLE fixture (value TEXT)')
+    db.execute("INSERT INTO fixture VALUES ('preserved')")
+PYDB
+      chmod 0600 "$STATE_DIR/dashboard.db"
+      cp -p "$STATE_DIR/dashboard.db" "$TEST_ROOT/old.database"
+    fi
     touch "$TEST_ROOT/fail-start"
     # Use a standalone child, not an `if function` call which disables Bash -e.
     set +e
@@ -144,7 +189,7 @@ case "$2" in
     status=$?
     set -e
     [[ "$status" != 0 ]]
-    if [[ "$2" == rollback-update ]]; then
+    if [[ "$2" != rollback-new ]]; then
       cmp "$TEST_ROOT/old.binary" "$BINARY"
       cmp "$TEST_ROOT/old.unit" "$UNIT"
       cmp "$TEST_ROOT/old.sysctl" "$SYSCTL_FILE"
@@ -153,8 +198,16 @@ case "$2" in
       [[ ! -e "$BINARY" && ! -e "$UNIT" && ! -e "$SYSCTL_FILE" ]]
       [[ $(cat "$TEST_ROOT/active") == 0 && $(cat "$TEST_ROOT/enabled") == 0 && $(cat "$TEST_ROOT/forward") == 0 ]]
     fi
-    if [[ "$2" == rollback-update ]]; then
+    if [[ "$2" != rollback-new ]]; then
       grep -Fxq 'identity preserved' "$STATE_DIR/identity.json"
+      if [[ "$2" == rollback-database ]]; then
+        python3 - "$STATE_DIR/dashboard.db" <<'PYDB'
+import sqlite3,sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute('SELECT value FROM fixture').fetchone()[0] == 'preserved'
+PYDB
+        [[ $(stat -c %a "$STATE_DIR/dashboard.db") == 600 ]]
+      fi
     else
       [[ -d "$STATE_DIR" && ! -e "$STATE_DIR/identity.json" ]]
     fi;;
