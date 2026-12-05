@@ -4,7 +4,7 @@
 set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [[ ${1:-} != --case ]]; then
-  for name in arguments stdin network rejection install rerun rollback-new rollback-update rollback-incomplete checksum; do
+  for name in arguments stdin network rejection install rerun rollback-new rollback-update rollback-incomplete release-latest release-pinned release-arm64 checksum release-missing-checksum release-duplicate-checksum release-invalid-archive release-unavailable; do
     bash "$0" --case "$name"
     printf 'PASS installer: %s\n' "$name"
   done
@@ -88,13 +88,15 @@ old_install() {
 }
 case "$2" in
   arguments)
-    for arg in '--port 0' '--port 65536' '--port 22' '--ref ../master' '--ref bad;command' '--unknown'; do
+    for arg in '--port 0' '--port 65536' '--port 22' '--ref ../master' '--ref bad;command' '--ref master' '--version ../v1.0.0' '--version v1' '--repo ../MorphNet' '--unknown'; do
       # Values contain no expansions: intentional word splitting tests CLI parsing.
       if parse_args $arg >/dev/null 2>&1; then printf 'accepted invalid input: %s\n' "$arg" >&2; exit 1; fi
     done
     if parse_args --bind >/dev/null 2>&1; then exit 1; fi
-    parse_args --port 08443 --ref codex/linux-internet-routing
-    [[ "$PORT" == 8443 && "$SOURCE_REF" == codex/linux-internet-routing ]];;
+    parse_args --port 08443 --ref v1.2.3-rc.1 --repo example/MorphNet
+    [[ "$PORT" == 8443 && "$RELEASE_VERSION" == v1.2.3-rc.1 && "$RELEASE_REPO" == example/MorphNet ]]
+    parse_args --version v2.0.0
+    [[ "$RELEASE_VERSION" == v2.0.0 ]];;
   stdin)
     bash -s -- --help < "$REPO_ROOT/scripts/install-server.sh" > "$TEST_ROOT/help"
     grep -Fq "Usage: sudo bash" "$TEST_ROOT/help"
@@ -175,24 +177,65 @@ case "$2" in
     cmp "$TEST_ROOT/old.sysctl" "$SYSCTL_FILE"
     [[ $(cat "$TEST_ROOT/forward") == 0 && $(cat "$TEST_ROOT/active") == 1 ]]
     grep -Fq 'backups retained' "$TEST_ROOT/errors";;
-  checksum)
+  release-*|checksum)
+    RELEASE_ARCH=amd64
+    [[ "$2" != release-arm64 ]] || RELEASE_ARCH=arm64
+    fixture_tag=v1.2.3
+    if [[ "$2" == release-pinned ]]; then
+      fixture_tag=v1.2.3-rc.1
+      RELEASE_VERSION=$fixture_tag
+    fi
+    fixture_asset="morphnet-server_${fixture_tag}_linux_${RELEASE_ARCH}.tar.gz"
+    mkdir "$TEST_ROOT/package"
+    printf '#!/usr/bin/env bash\nprintf "write-connection-file\\n"\n' > "$TEST_ROOT/package/morphnet-server"
+    cp "$REPO_ROOT/deploy/morphnet-server.service" "$TEST_ROOT/package/morphnet-server.service"
+    if [[ "$2" == release-invalid-archive ]]; then
+      rm "$TEST_ROOT/package/morphnet-server"
+      ln -s /etc/passwd "$TEST_ROOT/package/morphnet-server"
+    fi
+    tar -czf "$TEST_ROOT/$fixture_asset" -C "$TEST_ROOT/package" morphnet-server morphnet-server.service
+    (cd "$TEST_ROOT"; sha256sum "$fixture_asset") > "$TEST_ROOT/SHA256SUMS"
+    case "$2" in
+      checksum) printf 'corrupted download\n' >> "$TEST_ROOT/$fixture_asset";;
+      release-missing-checksum) printf '' > "$TEST_ROOT/SHA256SUMS";;
+      release-duplicate-checksum) cat "$TEST_ROOT/SHA256SUMS" >> "$TEST_ROOT/duplicate"; cat "$TEST_ROOT/duplicate" >> "$TEST_ROOT/SHA256SUMS";;
+    esac
     fetch() {
+      printf '%s\n' "$1" >> "$TEST_ROOT/fetch.calls"
       case "$1" in
-        https://api.github.com/*) printf '{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}\n' > "$2";;
-        https://codeload.github.com/*)
-          mkdir -p "$TEST_ROOT/archive/top/internal/netroute" "$TEST_ROOT/archive/top/deploy"
-          touch "$TEST_ROOT/archive/top/internal/netroute/server_linux.go" "$TEST_ROOT/archive/top/deploy/morphnet-server.service"
-          tar -czf "$2" -C "$TEST_ROOT/archive" top;;
-        https://go.dev/*) printf 'corrupted download\n' > "$2";;
+        "https://api.github.com/repos/$RELEASE_REPO/releases/latest")
+          [[ "$RELEASE_VERSION" == latest ]] || return 1
+          printf '{"tag_name":"%s"}\n' "$fixture_tag" > "$2";;
+        "https://github.com/$RELEASE_REPO/releases/download/$fixture_tag/$fixture_asset")
+          [[ "${TEST_CASE}" != release-unavailable ]] || return 22
+          cp "$TEST_ROOT/$fixture_asset" "$2";;
+        "https://github.com/$RELEASE_REPO/releases/download/$fixture_tag/SHA256SUMS") cp "$TEST_ROOT/SHA256SUMS" "$2";;
         *) return 1;;
       esac
     }
-    GO_ARCH=amd64; GO_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+    TEST_CASE=$2
     set +e
-    (set -e; build_server) > "$TEST_ROOT/output" 2> "$TEST_ROOT/errors"
+    (set -e; download_server) > "$TEST_ROOT/output" 2> "$TEST_ROOT/errors"
     status=$?
     set -e
-    [[ "$status" != 0 && ! -e "$BINARY" && ! -e "$UNIT" ]]
-    grep -Fq 'checksum mismatch' "$TEST_ROOT/errors";;
+    case "$2" in
+      release-latest|release-pinned|release-arm64)
+        [[ "$status" == 0 ]] || { cat "$TEST_ROOT/errors" >&2; exit 1; }
+        [[ $(cat "$WORK_DIR/version") == "$fixture_tag" ]]
+        cmp "$TEST_ROOT/package/morphnet-server" "$WORK_DIR/morphnet-server"
+        cmp "$REPO_ROOT/deploy/morphnet-server.service" "$WORK_DIR/morphnet-server.service"
+        [[ -x "$WORK_DIR/morphnet-server" ]]
+        if [[ "$2" == release-pinned ]]; then
+          [[ $(wc -l < "$TEST_ROOT/fetch.calls") == 2 ]]
+        else
+          [[ $(wc -l < "$TEST_ROOT/fetch.calls") == 3 ]]
+        fi;;
+      *)
+        [[ "$status" != 0 && ! -e "$BINARY" && ! -e "$UNIT" && ! -e "$WORK_DIR/version" ]]
+        if [[ "$2" == checksum || "$2" == *checksum ]]; then
+          grep -Fq 'checksum mismatch' "$TEST_ROOT/errors"
+          [[ ! -e "$WORK_DIR/server-help" ]]
+        fi;;
+    esac;;
   *) printf 'unknown test\n' >&2; exit 1;;
 esac

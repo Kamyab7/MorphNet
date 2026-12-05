@@ -3,9 +3,8 @@
 # Intentionally sourceable for isolated tests; main runs only when executed.
 set -euo pipefail
 
-SOURCE_REPO=Kamyab7/MorphNet
-SOURCE_REF=master
-GO_VERSION=1.26.8
+RELEASE_REPO=Kamyab7/MorphNet
+RELEASE_VERSION=latest
 ADVERTISE=
 BIND_IP=
 EGRESS=
@@ -30,7 +29,7 @@ usage() {
   cat <<'HELP'
 Usage: sudo bash install-server.sh [options]
 
-Installs dependencies, builds the server, configures persistent IPv4 forwarding,
+Downloads a checksum-verified release, configures persistent IPv4 forwarding,
 installs/enables its systemd service, and prints the private connection string.
 Supports fresh Ubuntu/Debian systemd hosts, Linux amd64/arm64. Existing identity
 is retained. Existing unmanaged services/files and active UFW/firewalld are refused.
@@ -40,7 +39,9 @@ DigitalOcean/provider firewalls must separately allow inbound TCP and UDP 8443.
   --bind IPV4       Local IPv4 for UDP (default: uplink source IPv4)
   --egress IFACE    Internet egress interface (default: current IPv4 route)
   --port PORT       TCP/UDP port, 1024-65535 (default: 8443)
-  --ref REF         GitHub branch, tag or commit (default: master)
+  --version TAG     Published release tag, e.g. v1.2.3 (default: latest stable)
+  --ref TAG         Alias for --version; branches/commits are no longer supported
+  --repo OWNER/REPO GitHub release repository (default: Kamyab7/MorphNet)
   --dry-run         Show the configuration without installing/changing anything
   --help            Show help
 HELP
@@ -48,11 +49,12 @@ HELP
 parse_args() {
   while (($#)); do
     case "$1" in
-      --advertise|--bind|--egress|--port|--ref)
+      --advertise|--bind|--egress|--port|--version|--ref|--repo)
         (($# >= 2)) && [[ -n "$2" ]] || { die "missing value for $1"; return 1; }
         case "$1" in
           --advertise) ADVERTISE=$2;; --bind) BIND_IP=$2;; --egress) EGRESS=$2;;
-          --port) PORT=$2;; --ref) SOURCE_REF=$2;;
+          --port) PORT=$2;; --version|--ref) RELEASE_VERSION=$2;;
+          --repo) RELEASE_REPO=$2;;
         esac
         shift 2;;
       --dry-run) DRY_RUN=1; shift;;
@@ -62,14 +64,14 @@ parse_args() {
   done
   [[ "$PORT" =~ ^[0-9]{4,5}$ ]] && ((10#$PORT >= 1024 && 10#$PORT <= 65535)) || { die 'port must be 1024-65535'; return 1; }
   PORT=$((10#$PORT))
-  [[ "$SOURCE_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$SOURCE_REF" != *..* ]] || { die 'invalid source ref'; return 1; }
+  [[ "$RELEASE_VERSION" == latest || "$RELEASE_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || { die 'expected a release version such as v1.2.3; branches/commits are no longer supported'; return 1; }
+  [[ "$RELEASE_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ && "$RELEASE_REPO" != *..* ]] || { die 'invalid release repository'; return 1; }
 }
 check_platform() {
   [[ $(uname -s) == Linux ]] || { die 'Linux is required'; return 1; }
-  # Checksums: https://go.dev/dl/?mode=json&include=all (go1.26.8 archives).
   case "$(uname -m)" in
-    x86_64) GO_ARCH=amd64; GO_SHA256=d0f743b33e8d8945e6b1f432edd15785c70507121d6e2a723b21285eddf8b57b;;
-    aarch64|arm64) GO_ARCH=arm64; GO_SHA256=211ffced9dcb9633a55eac6364816ec0ddd951389a740e88fa8b3337971bdda0;;
+    x86_64) RELEASE_ARCH=amd64;;
+    aarch64|arm64) RELEASE_ARCH=arm64;;
     *) die 'only Linux amd64 and arm64 are supported'; return 1;;
   esac
   # Distribution-owned file; do not source downloaded configuration as shell.
@@ -101,7 +103,7 @@ check_existing_installation() {
   fi
 }
 install_dependencies() {
-  say 'Installing server build/network dependencies…'
+  say 'Installing server runtime/network dependencies…'
   apt-get update >&2
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-upgrade --no-install-recommends ca-certificates curl iproute2 nftables python3 >&2
 }
@@ -149,29 +151,44 @@ if not any(a.get("local")==wanted for link in json.load(sys.stdin) for a in link
 ' "$BIND_IP" || return 1
 }
 fetch() { curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 300 --proto '=https' --proto-redir '=https' "$1" -o "$2"; }
-build_server() {
-  local encoded_ref commit
-  encoded_ref=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$SOURCE_REF")
-  fetch "https://api.github.com/repos/$SOURCE_REPO/commits/$encoded_ref" "$WORK_DIR/commit.json"
-  commit=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha"])' "$WORK_DIR/commit.json")
-  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { die 'GitHub did not return a valid commit'; return 1; }
-  say "Building MorphNet source commit $commit…"
-  fetch "https://codeload.github.com/$SOURCE_REPO/tar.gz/$commit" "$WORK_DIR/source.tar.gz"
-  mkdir "$WORK_DIR/source"
-  tar -xzf "$WORK_DIR/source.tar.gz" --strip-components=1 --no-same-owner --no-same-permissions -C "$WORK_DIR/source"
-  [[ -f "$WORK_DIR/source/internal/netroute/server_linux.go" && -f "$WORK_DIR/source/deploy/morphnet-server.service" ]] || { die 'source ref does not contain Linux routing support'; return 1; }
-  fetch "https://go.dev/dl/go$GO_VERSION.linux-$GO_ARCH.tar.gz" "$WORK_DIR/go.tar.gz"
-  printf '%s  %s\n' "$GO_SHA256" "$WORK_DIR/go.tar.gz" | sha256sum --check --status || { die 'Go download checksum mismatch'; return 1; }
-  tar -xzf "$WORK_DIR/go.tar.gz" --no-same-owner --no-same-permissions -C "$WORK_DIR"
-  (
-    cd "$WORK_DIR/source"
-    env CGO_ENABLED=0 GOOS=linux GOARCH="$GO_ARCH" GOENV=off GOFLAGS=-modcacherw GOWORK=off GOTOOLCHAIN=local \
-      GOCACHE="$WORK_DIR/cache" GOPATH="$WORK_DIR/gopath" \
-      "$WORK_DIR/go/bin/go" build -trimpath -o "$WORK_DIR/morphnet-server" ./cmd/server
-  )
+download_server() {
+  local tag=$RELEASE_VERSION asset base
+  if [[ "$tag" == latest ]]; then
+    fetch "https://api.github.com/repos/$RELEASE_REPO/releases/latest" "$WORK_DIR/release.json"
+    tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$WORK_DIR/release.json")
+  fi
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || { die 'GitHub did not return a valid release version'; return 1; }
+  asset="morphnet-server_${tag}_linux_${RELEASE_ARCH}.tar.gz"
+  base="https://github.com/$RELEASE_REPO/releases/download/$tag"
+  say "Downloading MorphNet $tag for linux/$RELEASE_ARCH…"
+  fetch "$base/$asset" "$WORK_DIR/$asset"
+  fetch "$base/SHA256SUMS" "$WORK_DIR/SHA256SUMS"
+  # Select exactly this asset; never let a downloaded manifest name local paths.
+  python3 - "$WORK_DIR/SHA256SUMS" "$asset" "$WORK_DIR/$asset" <<'PYVERIFY' || return 1
+import hashlib,hmac,pathlib,re,sys
+manifest,asset,archive=sys.argv[1:]
+matches=[]
+for line in pathlib.Path(manifest).read_text().splitlines():
+    entry=re.fullmatch(r'([0-9a-f]{64}) [ *](.+)',line)
+    if entry and entry[2]==asset: matches.append(entry[1])
+if len(matches)!=1 or not hmac.compare_digest(matches[0],hashlib.sha256(pathlib.Path(archive).read_bytes()).hexdigest()):
+    sys.exit('MorphNet installer: release checksum mismatch or missing/duplicate checksum')
+PYVERIFY
+  # Copy only regular expected files, rejecting symlinks, links and duplicates.
+  python3 - "$WORK_DIR/$asset" "$WORK_DIR" <<'PYEXTRACT' || return 1
+import pathlib,sys,tarfile
+archive,destination=sys.argv[1:]
+with tarfile.open(archive,'r:gz') as package:
+    for name in ('morphnet-server','morphnet-server.service'):
+        members=[m for m in package.getmembers() if m.name==name]
+        if len(members)!=1 or not members[0].isfile():
+            sys.exit('MorphNet installer: invalid release archive member: '+name)
+        pathlib.Path(destination,name).write_bytes(package.extractfile(members[0]).read())
+PYEXTRACT
+  chmod 0755 "$WORK_DIR/morphnet-server"
   "$WORK_DIR/morphnet-server" --help > "$WORK_DIR/server-help" 2>&1
-  grep -Fq -- 'write-connection-file' "$WORK_DIR/server-help" || { die 'source ref lacks private connection-file output support'; return 1; }
-  printf '%s\n' "$commit" > "$WORK_DIR/commit"
+  grep -Fq -- 'write-connection-file' "$WORK_DIR/server-help" || { die 'release lacks private connection-file output support'; return 1; }
+  printf '%s\n' "$tag" > "$WORK_DIR/version"
 }
 render_unit() {
   python3 - "$1" "$2" "$ADVERTISE" "$BIND_IP" "$EGRESS" "$PORT" "$MARKER" <<'PY'
@@ -311,7 +328,7 @@ main() {
   if ((DRY_RUN)); then
     command -v ip >/dev/null && command -v python3 >/dev/null || { die '--dry-run needs iproute2 and python3 already installed'; return 1; }
     discover_network
-    say "Dry run: source $SOURCE_REPO@$SOURCE_REF; Go $GO_VERSION linux/$GO_ARCH (SHA-256 verified)."
+    say "Dry run: release $RELEASE_REPO@$RELEASE_VERSION; linux/$RELEASE_ARCH (SHA-256 verified)."
     say "Would install $BINARY and $UNIT; enable persistent IPv4 forwarding; start TCP/UDP $PORT."
     say "Advertise $ADVERTISE:$PORT; bind UDP $BIND_IP:$PORT; egress $EGRESS."
     say 'No packages, files, service state or network settings changed.'
@@ -329,8 +346,8 @@ main() {
   trap 'exit 143' TERM
   install_dependencies
   discover_network
-  build_server
-  render_unit "$WORK_DIR/source/deploy/morphnet-server.service" "$WORK_DIR/server.service"
+  download_server
+  render_unit "$WORK_DIR/morphnet-server.service" "$WORK_DIR/server.service"
   local directory
   for directory in /usr/local/bin /etc/systemd/system /etc/sysctl.d; do
     [[ -d "$directory" ]] || install -d -m 0755 "$directory"
