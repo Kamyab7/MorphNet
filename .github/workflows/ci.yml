@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: internal/desktop/frontend/package-lock.json
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Build frontend
+        run: |
+          npm --prefix internal/desktop/frontend ci
+          npm --prefix internal/desktop/frontend run build
+      - name: Vet and race-test all Go packages
+        run: |
+          go vet ./...
+          go test -race -timeout 5m ./...
+      - name: Test installer and rollback
+        run: scripts/test-install-server.sh
+      - name: Test browser UI
+        working-directory: internal/desktop/frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Build release archives
+        env:
+          BUILD_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.0.0-ci' }}
+        run: scripts/build-release.sh "$BUILD_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: bin/release/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7

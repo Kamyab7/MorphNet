@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish GitHub release
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-linux-*
+          merge-multiple: true
+          path: release
+      - name: Check assets and generate checksums
+        working-directory: release
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          for arch in amd64 arm64; do
+            for component in server desktop; do
+              test -s "morphnet-${component}_${VERSION}_linux_${arch}.tar.gz"
+            done
+          done
+          sha256sum -- *.tar.gz > SHA256SUMS
+      - name: Create complete draft and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS \
+            --verify-tag --draft --title "MorphNet $VERSION" --generate-notes "${flags[@]}"
+          gh release edit "$VERSION" --draft=false
