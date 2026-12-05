@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="internal/desktop/assets/vpn-shield-transparent.png" alt="MorphNet shield" width="144" />
+</p>
+
 # MorphNet
 
 An experimental Linux VPN with a desktop client and a self-hosted server.

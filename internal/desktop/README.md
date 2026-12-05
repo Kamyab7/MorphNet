@@ -85,7 +85,9 @@ npm test
 
 The browser suite mocks the Wails binding to test import, cancel, reconnect, errors, connection loss, zero VPN traffic, and both compact window sizes. Supply an existing Chromium through `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if needed. Go tests cover real pinned HTTPS grants, UDP activation and packet exchange, renewal, revocation, and shutdown/cancellation behavior. See the [MorphWeft specification](../protocol/morphweft/SPEC.md) for wire details and the raw packet adapter boundary.
 
-Fonts and icons are bundled locally: Inter (SIL Open Font License) and Lucide (ISC).
+The shared shield logo is `assets/vpn-shield-transparent.png` in this directory. The frontend and native app embed the same file; it also supplies the favicon and README artwork. Linux GTK4 uses `deploy/morphnet.desktop` and the packaged `morphnet.png` for its app-menu and taskbar icon (see the [release installation guide](../../docs/release-desktop.md)).
+
+Fonts and interface icons are bundled locally: Inter (SIL Open Font License) and Lucide (ISC).
 
 ## Linux internet routing
 
