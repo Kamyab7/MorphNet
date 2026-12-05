@@ -46,15 +46,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .app-header { display: flex; justify-content: space-between; align-items: center; height: 30px; flex-shrink: 0; }
 .brand { display: inline-flex; align-items: center; font-size: 18px; font-weight: 620; letter-spacing: -0.7px; }
 .brand-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 30px;
   height: 30px;
   margin-right: 8px;
-  border: 1px solid #42deff35;
-  border-radius: 9px;
-  background: #42deff0d;
-  color: var(--accent);
+  object-fit: contain;
 }
 .brand-dot { color: var(--secondary); }
 .mode-label { color: var(--muted); font-size: 9px; font-weight: 450; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; }

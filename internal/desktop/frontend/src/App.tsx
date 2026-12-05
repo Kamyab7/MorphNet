@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X, Network, ShieldCheck } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Power, Save, Trash2, X, ShieldCheck } from "lucide-react";
+import shieldLogo from "../../assets/vpn-shield-transparent.png";
 import ConfigPicker from "./ConfigPicker";
 import {
   call,
@@ -172,7 +173,7 @@ export default function App() {
     <main className="vpn-app" data-phase={state.phase} data-routing={state.routing}>
       <header className="app-header">
         <span className="brand">
-          <span className="brand-mark"><Network size={18} strokeWidth={1.7} aria-hidden="true" /></span>
+          <img className="brand-mark" src={shieldLogo} alt="" width={30} height={30} />
           MorphNet<span className="brand-dot">.</span>
         </span>
         {!native && <span className="mode-label">Browser preview</span>}
