@@ -293,11 +293,12 @@ curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/ins
 
 Review [the installer](../scripts/install-server.sh) before running it as root.
 It supports Linux amd64/arm64, installs ca-certificates/curl/iproute2/nftables/
-Python 3 without upgrading packages that are already installed, and uses a
-temporary Go 1.26.8 toolchain verified against the official SHA-256 checksum.
-It resolves the selected GitHub ref to an immutable commit before downloading
-source; build tools and temporary build files are removed afterward. No desktop,
-Node, GTK, or WebKit dependencies are installed on the server.
+Python 3 without upgrading packages that are already installed. It resolves
+the latest stable GitHub release once, downloads the Linux archive for the host
+architecture and `SHA256SUMS` from that same release, and verifies the archive
+before running the binary. The systemd unit is bundled with the matching server.
+No Go toolchain, source build, desktop, Node, GTK, or WebKit is needed on the
+server. A published tagged release must exist; there is no source-build fallback.
 
 The public IPv4, UDP bind IPv4, and egress interface are inferred from a local
 IPv4 route lookup. No third-party IP-lookup service is contacted. If the local
@@ -318,7 +319,7 @@ redirection. The private connection string is printed only after readiness; it a
 `/var/lib/morphnet/connection.txt`. Startup and dependency messages go to stderr.
 
 Rerunning upgrades an installer-managed service while preserving
-`/var/lib/morphnet/identity.json`. Downloads/builds complete before the running
+`/var/lib/morphnet/identity.json`. Downloads and checksum verification complete before the running
 service is stopped. If deployment/startup fails, the installer restores previous
 binary, unit and sysctl files, the live forwarding value, and prior service
 activation/enablement. Dependencies and identity files are retained. If rollback itself fails, remaining
@@ -346,12 +347,17 @@ bash install-server.sh --dry-run --advertise vpn.example.com
 sudo bash install-server.sh --advertise vpn.example.com
 ```
 
-The default source ref is `master`. For a reproducible installation, substitute
-an actual reviewed commit SHA in **both** places below:
+The default version is the latest stable published release. Pin a published
+version (including an explicitly selected prerelease) with `--version`. For a
+versioned installer as well, substitute the same release tag in both places:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/COMMIT_SHA/scripts/install-server.sh | sudo bash -s -- --ref COMMIT_SHA
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/v0.1.0/scripts/install-server.sh | sudo bash -s -- --version v0.1.0
 ```
+
+`--ref` is retained as an alias for `--version`; branches and commit SHAs are
+no longer supported. Use `--repo OWNER/REPO` for a fork's releases. See the
+[release workflow](../README.md#ci-and-github-releases) for publishing a version.
 
 Check status or retrieve the connection string again:
 

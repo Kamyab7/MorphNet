@@ -15,8 +15,9 @@ curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/ins
 ```
 
 The installer detects the server's public IPv4 and internet interface, installs
-dependencies, downloads a checksum-verified Go toolchain, builds MorphNet,
-installs/enables its systemd service, and enables persistent IPv4 forwarding.
+runtime dependencies, downloads the latest stable GitHub release for the host
+architecture, verifies its SHA-256 checksum, installs/enables its systemd service,
+and enables persistent IPv4 forwarding.
 It prints the private `morphnet://…` connection string when the routing server
 passes a pinned HTTPS readiness check. Paste it into your Linux desktop app;
 the desktop also needs its [privileged helper](docs/linux-routing.md#build-and-install-the-client-helper).
@@ -40,7 +41,53 @@ Use `--bind LOCAL_IPV4`, `--egress INTERFACE`, or `--port 8443` to override netw
 detection. `--dry-run` previews the configuration without installing or changing
 anything (requires existing `iproute2` and Python 3). The full installer is
 [available for inspection](scripts/install-server.sh). See the [installer details](docs/linux-routing.md#one-command-server-installer)
-for updates, source pinning, and checks.
+for updates, version pinning, and checks.
+
+## CI and GitHub releases
+
+Pull requests targeting `master` and pushes to `master` run
+[CI](.github/workflows/ci.yml) on Ubuntu 24.04 amd64 and arm64: frontend
+TypeScript/Vite build, Go vet and race tests, installer/rollback fixtures,
+Playwright Chromium tests, and native server/helper/desktop release builds.
+Make both `Build and test (amd64)` and `Build and test (arm64)` jobs required
+in the GitHub branch protection/ruleset for `master` to prevent merging failures.
+
+Push a version tag after these workflows have reached the repository:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) runs the same CI checks
+before publishing a GitHub Release with generated notes, `SHA256SUMS`, and
+these archives for each of `amd64` and `arm64`:
+
+- `morphnet-server_v0.1.0_linux_ARCH.tar.gz`: static server, systemd unit, license.
+- `morphnet-desktop_v0.1.0_linux_ARCH.tar.gz`: desktop app, static privileged helper,
+  helper unit template, installation instructions, license. The desktop needs
+  GTK4 and WebKitGTK 6.0 on the target machine; install/configure the helper
+  separately as described in the included instructions.
+
+Tags use `vMAJOR.MINOR.PATCH`, optionally followed by a prerelease suffix such
+as `v0.2.0-rc.1`. Prereleases are marked on GitHub and excluded from the
+installer's default latest stable selection. Publishing uses the automatic
+`GITHUB_TOKEN` with `contents: write` for the publish job; no personal token is
+needed. A draft holds the assets until upload completes. Existing releases
+are not overwritten; a failed publish may leave a draft to inspect/remove
+before rerunning the job.
+
+The server installer uses published binaries and never compiles on the server.
+A first successful tagged release is required before using it. To pin a release:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kamyab7/MorphNet/master/scripts/install-server.sh | sudo bash -s -- --version v0.1.0
+```
+
+Use `--repo OWNER/REPO` to install releases published by a fork. `--ref` remains
+an alias for a release version; branches and commit SHAs are no longer supported.
+Checksums verify the archive against the manifest downloaded from the same
+GitHub release over HTTPS.
 
 ## Project structure
 
