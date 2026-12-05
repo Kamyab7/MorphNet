@@ -77,8 +77,13 @@ func RunHelper(ctx context.Context, uid int, cleanupOnly bool) error {
 		return ErrSetup
 	}
 	defer listener.Close()
-	if os.Chown(socket, uid, -1) != nil || os.Chmod(socket, 0600) != nil {
-		return ErrSetup
+	// Secure the socket while it is still root-owned. The service deliberately
+	// lacks CAP_FOWNER, so chmod after chown would fail with EPERM.
+	if err := os.Chmod(socket, 0600); err != nil {
+		return fmt.Errorf("cannot secure helper socket permissions: %w", err)
+	}
+	if err := os.Chown(socket, uid, -1); err != nil {
+		return fmt.Errorf("cannot authorize helper socket user: %w", err)
 	}
 	go func() { <-ctx.Done(); listener.Close() }()
 	var wg sync.WaitGroup
