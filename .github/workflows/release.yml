@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-linux-*
+          pattern: release-*
           merge-multiple: true
           path: release
       - name: Include standalone installers
@@ -43,7 +43,8 @@ jobs:
               test -s "morphnet-${component}_${VERSION}_linux_${arch}.tar.gz"
             done
           done
-          sha256sum -- *.tar.gz *.sh > SHA256SUMS
+          test -s "morphnet-desktop_${VERSION}_windows_amd64_setup.exe"
+          sha256sum -- *.tar.gz *.sh *.exe > SHA256SUMS
       - name: Create complete draft and publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,6 +53,6 @@ jobs:
         run: |
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$VERSION" release/*.tar.gz release/*.sh release/SHA256SUMS \
+          gh release create "$VERSION" release/*.tar.gz release/*.sh release/*.exe release/SHA256SUMS \
             --verify-tag --draft --title "MorphNet $VERSION" --generate-notes "${flags[@]}"
           gh release edit "$VERSION" --draft=false
